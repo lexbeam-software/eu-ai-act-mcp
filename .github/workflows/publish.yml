@@ -39,6 +39,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Verify the release commit identity
+        run: sh scripts/check-release-identity.sh
+
       # No package cache in a release build, and deliberately no `registry-url`: with it,
       # setup-node writes an .npmrc holding the placeholder token XXXXX-XXXXX-XXXXX-XXXXX. npm
       # logs a failed OIDC exchange only in its debug file and then falls back to that

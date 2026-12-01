@@ -3,6 +3,8 @@
 The release path has two canonical commands. Do not substitute an ad hoc build,
 individual test script, or the retired `build-and-test.mjs` workflow.
 
+Before staging an npm release, run `sh scripts/check-release-identity.sh` on the exact commit being released. The publisher repeats this check before uploading. Check the repository security tab for current dependency alerts and record the disposition of runtime findings alongside the release evidence.
+
 ## Canonical verification
 
 Run this for every change:
