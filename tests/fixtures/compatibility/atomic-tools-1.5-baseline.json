@@ -7,8 +7,8 @@
         "format": "checklist",
         "sme_simplified": true
       },
-      "baseline_sha256": "f299f5c0bf406745958f5cde556fd7d60bd31d7f16304ed8b8322fe98d7177b0",
-      "baseline_bytes": 31078
+      "baseline_sha256": "37ee66567b3ead28ee6d4a131b177f8340a18a6a7cff1978881efdbcc9aa9262",
+      "baseline_bytes": 31086
     },
     {
       "tool_name": "euaiact_answer_question",
@@ -87,8 +87,8 @@
         "high_risk_source": "annex_iii",
         "annex_iii_point": 4
       },
-      "baseline_sha256": "5e4ffea73c23fcce35b6de74c63bb57fce3520622a7232d28475dadc7dc89d94",
-      "baseline_bytes": 24426
+      "baseline_sha256": "bd831d9769a46ad3f662e50b96db7c196a28ea50ab4adb0847abead8c74c2b34",
+      "baseline_bytes": 24428
     }
   ]
 }

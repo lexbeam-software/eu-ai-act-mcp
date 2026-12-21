@@ -2903,7 +2903,7 @@ console.log("\n📐 1.7.3: HARMONISED STANDARDS AND GUIDANCE STATUS");
   // cannot silently turn false when the next reference is published.
   const { standardsReviewedOnText, STANDARDS_REVIEWED_ON } = await import("./dist/knowledge/standards.js");
   const reviewed = standardsReviewedOnText();
-  test("standards: the review date renders as prose", reviewed === "20 October 2026" && STANDARDS_REVIEWED_ON === "2026-10-20" &&
+  test("standards: the review date renders as prose", reviewed === "21 December 2026" && STANDARDS_REVIEWED_ON === "2026-12-21" &&
     standardsReviewedOnText("2027-01-05") === "5 January 2027");
   test("standards: instructions, Art. 43 obligation, Annex IV item 7, FAQ and resource summary are dated",
     SERVER_INSTRUCTIONS.includes(`as of ${reviewed}`) &&
@@ -2959,7 +2959,9 @@ console.log("\n📡 HARMONISED STANDARDS CHECK");
     rel: rel && { type: "uri", value: `http://publications.europa.eu/ontology/cdm#${rel}` }, target: literal(target),
   }).filter(([, value]) => value !== undefined));
   const all = () => true;
-  const check = (json, today = "2026-10-20", known = plan.known) =>
+  // Dates relative to the review date, so a re-read moves one constant and no test.
+  const daysAfterReview = (days) => new Date(Date.parse(STANDARDS_REVIEWED_ON) + days * 86400000).toISOString().slice(0, 10);
+  const check = (json, today = STANDARDS_REVIEWED_ON, known = plan.known) =>
     watch.assess(watch.parseResults(json), { known, reviewedOn: STANDARDS_REVIEWED_ON, today });
   const report = (outcome) => watch.renderReport(outcome);
 
@@ -2988,7 +2990,7 @@ console.log("\n📡 HARMONISED STANDARDS CHECK");
 
   const unreadable = [{}, { head: { vars: [] } }, { head: { vars: [] }, results: { bindings: [{ via: literal("other"), celex: literal("1") }] } }]
     .map((json) => { try { watch.parseResults(json); return false; } catch { return true; } });
-  const failed = watch.undetermined("HTTP 202 with an empty body", { reviewedOn: STANDARDS_REVIEWED_ON, today: "2026-10-20" });
+  const failed = watch.undetermined("HTTP 202 with an empty body", { reviewedOn: STANDARDS_REVIEWED_ON, today: STANDARDS_REVIEWED_ON });
   test("standards check: an answer of another shape is rejected, and a failed request reports undetermined",
     unreadable.every(Boolean) && failed.exitCode === 1 && report(failed).includes("HTTP 202 with an empty body") &&
     report(failed).includes("not a \"no change\" result"));
@@ -3016,13 +3018,13 @@ console.log("\n📡 HARMONISED STANDARDS CHECK");
   const reviewedPlan = watch.watchPlan(citedHarmonisedStandards,
     ["32027D0950", "02026D2274-20270602", "32026D2274R(01)"].map((celex) => ({ celex, reviewed_on: "2027-06-10", note: "test" })));
   test("standards check: acts recorded in reviewed-acts.json keep the check quiet",
-    check(answer(all, linked), "2026-10-20", reviewedPlan.known).status === "no-change" &&
+    check(answer(all, linked), STANDARDS_REVIEWED_ON, reviewedPlan.known).status === "no-change" &&
     Array.isArray(reviewedFile.acts) && reviewedFile.acts.every((act) =>
       /^\d[0-9A-Z()-]+$/.test(act.celex) && /^\d{4}-\d{2}-\d{2}$/.test(act.reviewed_on) && act.note?.trim().length > 0));
 
-  const day60 = check(recorded, "2026-12-19");
-  const day61 = check(recorded, "2026-12-20");
-  const staleChange = check(answer(all, linked), "2026-12-20");
+  const day60 = check(recorded, daysAfterReview(60));
+  const day61 = check(recorded, daysAfterReview(61));
+  const staleChange = check(answer(all, linked), daysAfterReview(61));
   test("standards check: a review 60 days old is current, 61 days is due, and the warning rides on a change",
     day60.status === "no-change" && day60.review.age === 60 && !report(day60).includes("Warning") &&
     day61.status === "review-due" && day61.exitCode === 3 && report(day61).includes("REVIEW DUE: no new act, but STANDARDS_REVIEWED_ON is 61 days old") &&
@@ -3033,9 +3035,9 @@ console.log("\n📡 HARMONISED STANDARDS CHECK");
   try {
     const withoutPositive = join(scratch, "without-positive.json");
     writeFileSync(withoutPositive, JSON.stringify(answer((b) => b.celex.value !== "32026D2274")));
-    const quiet = cli("--response", RECORDED, "--today", "2026-10-20");
-    const blind = cli("--response", withoutPositive, "--today", "2026-10-20");
-    const due = cli("--response", RECORDED, "--today", "2026-12-20");
+    const quiet = cli("--response", RECORDED, "--today", STANDARDS_REVIEWED_ON);
+    const blind = cli("--response", withoutPositive, "--today", STANDARDS_REVIEWED_ON);
+    const due = cli("--response", RECORDED, "--today", daysAfterReview(61));
     test("standards check: the command exits 0, 1 and 3 on the recorded answer, the answer without the positive, and a due review",
       quiet.status === 0 && quiet.stdout.includes("NO CHANGE") && blind.status === 1 && blind.stdout.includes("UNDETERMINED") &&
       due.status === 3 && due.stdout.includes("REVIEW DUE"));

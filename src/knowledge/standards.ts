@@ -2,10 +2,11 @@
  * EU AI Act - Harmonised standards and Commission guidance, with their status.
  *
  * The verified follow-on that sources.ts names for standards, guidance and codes.
- * Cross-read on 2026-10-20 against the pinned OJ act
+ * Cross-read on 2026-12-21 against the pinned OJ act
  * (law/celex-32026D2274-harmonised-standards: Commission Implementing Decision
- * (EU) 2026/2274) and against the Commission's AI Act pages as last updated on
- * 19 October 2026.
+ * (EU) 2026/2274), the Official Journal (no further act, Cellar query of that day)
+ * and the Commission's AI Act pages as last updated between 21 October and
+ * 1 December 2026. First cross-read: 2026-10-20.
  *
  * A harmonised standard is voluntary. Conformity with a standard whose reference
  * is published in the Official Journal gives a presumption of conformity only to
@@ -17,11 +18,11 @@
 import type { SourceStatus } from "./sources.js";
 
 /** Date of the last cross-read of everything in this file. */
-export const STANDARDS_REVIEWED_ON = "2026-10-20";
+export const STANDARDS_REVIEWED_ON = "2026-12-21";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
-/** The review date as prose ("20 October 2026"), for every served "only" or "not yet" statement. */
+/** The review date as prose ("21 December 2026"), for every served "only" or "not yet" statement. */
 export function standardsReviewedOnText(iso: string = STANDARDS_REVIEWED_ON): string {
   const [year, month, day] = iso.split("-").map(Number);
   return `${day} ${MONTHS[month - 1]} ${year}`;
@@ -78,7 +79,7 @@ export const citedHarmonisedStandards: CitedHarmonisedStandard[] = [
     developed_by: "CEN and CENELEC (Joint Technical Committee JTC 21)",
     ai_act_provisions_covered: ["Art. 17"],
     not_covered:
-      "The requirements of Chapter III, Section 2 (Art. 8 to 15: risk management, data, technical documentation, record-keeping, transparency, human oversight, accuracy, robustness, cybersecurity). No harmonised standard covering them had its reference published in the Official Journal as of 19 October 2026; the Commission expects further harmonised standards to follow.",
+      "The requirements of Chapter III, Section 2 (Art. 8 to 15: risk management, data, technical documentation, record-keeping, transparency, human oversight, accuracy, robustness, cybersecurity). No harmonised standard covering them had its reference published in the Official Journal as of 21 December 2026; the Commission expects further harmonised standards to follow.",
     oj_publication: {
       act: "Commission Implementing Decision (EU) 2026/2274 of 12 October 2026 on the harmonised standards for high-risk AI systems drafted in support of Regulation (EU) 2024/1689",
       status: "enacted_oj",
@@ -110,7 +111,7 @@ export const citedHarmonisedStandards: CitedHarmonisedStandard[] = [
 
 /**
  * The ten deliverable areas of the standardisation request, as listed on the
- * Commission's standardisation page (19 October 2026). The article mapping is
+ * Commission's standardisation page (last updated 25 November 2026). The article mapping is
  * this server's reading of which provision each area serves.
  */
 export const standardisationAreas: StandardisationArea[] = [
@@ -141,7 +142,7 @@ export const guidanceSources: GuidanceSource[] = [
     date: "2026-05-19",
     url: "https://digital-strategy.ec.europa.eu/en/library/draft-commission-guidelines-classification-high-risk-ai-systems",
     ai_act_provisions: ["Art. 6", "Annex I", "Annex III"],
-    note: "Art. 6(5) required the Commission to provide guidelines with a comprehensive list of practical examples of high-risk and not high-risk use cases no later than 2 February 2026. The Commission published a draft on 19 May 2026 and held a targeted stakeholder consultation until 23 July 2026; its guidelines page, last updated 19 October 2026, still describes them as draft. Non-binding; the examples are interpretive input, not a substitute for Art. 6 and Annex III.",
+    note: "Art. 6(5) required the Commission to provide guidelines with a comprehensive list of practical examples of high-risk and not high-risk use cases no later than 2 February 2026. The Commission published a draft on 19 May 2026 and held a targeted stakeholder consultation until 23 July 2026; its guidelines page, last updated 1 December 2026, still describes them as draft and says the feedback will be incorporated before adoption. Non-binding; the examples are interpretive input, not a substitute for Art. 6 and Annex III.",
   },
   {
     id: "guidelines_transparency_art50",
