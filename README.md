@@ -209,8 +209,8 @@ Operative dates as amended:
 Harmonised standards: on **14 Oct 2026** Commission Implementing Decision (EU) 2026/2274 published the reference of
 EN 18286:2026, the quality management system standard for Art. 17; per the Commission it gives a presumption of
 conformity with the Art. 17 requirements it covers from that day. Applying it is voluntary, and no harmonised
-standard covers the Chapter III, Section 2 requirements yet. Reviewed on 20 October 2026 against the decision (pinned
-in `law/`) and the Commission's AI Act pages of 19 October 2026; `euaiact://standards` carries the details and the
+standard covers the Chapter III, Section 2 requirements yet. Reviewed on 21 December 2026 against the decision (pinned
+in `law/`), the Official Journal and the Commission's AI Act pages as last updated by 1 December 2026; `euaiact://standards` carries the details and the
 review date.
 
 ## Development

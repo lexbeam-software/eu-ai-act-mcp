@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Harmonised standards re-read on 21 December 2026 (`STANDARDS_REVIEWED_ON`). No new act in the Official Journal and
+  no change on the Commission's standardisation and guidance pages: EN 18286:2026 remains the only harmonised
+  standard with a published reference, and the high-risk classification guidelines remain a draft. Only the review
+  date and the page dates move; no statement about the law changes.
+
 ### Security
 
 - Request limits on the server (GHSA-46jr-4wx8-v453, GHSA-f897-62hf-6gxq). A `tools/call` may carry at most 5,000
