@@ -2397,8 +2397,30 @@ console.log("\n🌐 HTTP HANDLER");
     euaiact_annex_iv_checklist: {},
     euaiact_assess_system: { profile_version: "1.0" },
   };
+  // Check the contract clients discover over HTTP, independently of parser defaults.
+  const requiredInputs = {
+    euaiact_get_obligations: ["risk_level", "role"],
+    euaiact_answer_question: ["question"],
+    euaiact_calculate_penalty: ["annual_turnover_eur", "violation_type"],
+    euaiact_get_article: ["article"],
+    euaiact_assess_art6_3_exception: ["performs_profiling"],
+    euaiact_assess_system: ["profile_version"],
+  };
+  const inputDefaults = {
+    euaiact_classify_system: { role: "unknown" },
+    euaiact_get_obligations: { high_risk_source: "unknown" },
+    euaiact_calculate_penalty: { is_sme: false, is_smc: false },
+    euaiact_annex_iv_checklist: { format: "json" },
+  };
   for (const [name, input] of Object.entries(validInputs)) {
-    test(`http: ${name} advertises a closed root schema`, listedTools.find((t) => t.name === name)?.inputSchema.additionalProperties === false);
+    const schema = listedTools.find((tool) => tool.name === name)?.inputSchema;
+    test(`http: ${name} advertises a closed root schema`, schema?.additionalProperties === false);
+    const defaults = Object.fromEntries(Object.entries(schema?.properties ?? {})
+      .filter(([, field]) => Object.hasOwn(field, "default"))
+      .map(([key, field]) => [key, field.default]));
+    test(`http: ${name} advertises the expected required inputs and defaults`,
+      canonicalize([...(schema?.required ?? [])].sort()) === canonicalize(requiredInputs[name] ?? []) &&
+      canonicalize(defaults) === canonicalize(inputDefaults[name] ?? {}));
     const accepted = await rpcCall(name, input);
     test(`http: ${name} still accepts valid input and defaults`, !accepted.error && !accepted.result?.isError && !!accepted.result?.structuredContent);
     const rejected = await rpcCall(name, { ...input, misspelled_argument: true });

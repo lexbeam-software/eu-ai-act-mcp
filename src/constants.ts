@@ -23,10 +23,8 @@ export const SERVER_VERSION: string = require("../package.json").version;
  * 112 KiB. Both limits sit above that.
  *
  * The body limit also bounds what the element limit cannot see: every other part of a request,
- * and a batch of calls that each stay under the element limit. zod 3 keeps one issue per
- * failing array element (GHSA-mrhx-c7xc-m3w5, fixed in zod 4.6.6), so memory grows with the
- * elements a request may carry. Raise a limit only together with a new measurement of the
- * server's memory at that limit.
+ * and a batch of calls that each stay under the element limit. Keep both safeguards after
+ * the Zod 4 upgrade. Measure memory at the new limit before raising either bound.
  */
 
 /** Array elements plus object members one `tools/call` may carry in its arguments. */
