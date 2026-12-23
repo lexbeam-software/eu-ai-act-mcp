@@ -45,7 +45,7 @@ export interface ToolEntry {
 
 /** The ten tools in the order tools/list returns them. The behaviour suite keeps the names equal to the server's list. */
 export const TOOLS: readonly ToolEntry[] = [
-  { name: "euaiact_classify_system", returns: "Risk class from structured signals or a description: prohibited, high-risk, limited, minimal, or `insufficient_information` with the facts that are missing.", restsOn: "Art. 5, 6, 50, Annex I and III" },
+  { name: "euaiact_classify_system", returns: "Risk class from structured signals or a description: prohibited, high-risk, limited, minimal, or `insufficient_information` with the facts that are missing. Set `include_related_routes` to true for additional signal matches, review questions and suggested calls.", restsOn: "Art. 5, 6, 50, Annex I and III" },
   { name: "euaiact_check_deadlines", returns: "The milestones of the amended timeline, the next one and the days left.", restsOn: "Art. 113, Reg. (EU) 2026/1744" },
   { name: "euaiact_get_obligations", returns: "The duties of a provider or a deployer at a given risk level.", restsOn: "Art. 4, 9 to 27, 43 to 50, 53 to 55, 72, 73" },
   { name: "euaiact_answer_question", returns: "Curated answers to common questions with article references; says `no_match` instead of guessing.", restsOn: "FAQ with article references" },

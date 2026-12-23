@@ -5,6 +5,7 @@ import {
   type ClassifyInput,
   type ClassifyOutput,
   type ClassifySignals,
+  type RelatedRoute,
 } from "../schemas/classify.js";
 import { scoreKeywordMatch, type KeywordMatchResult } from "../utils/matching.js";
 
@@ -91,7 +92,7 @@ const SIGNAL_QUESTIONS: Record<keyof ClassifySignals, string> = {
  * "limited". Art. 50(3) covers emotion recognition and biometric categorisation, both
  * defined on biometric data (Art. 3(39) and (40)), so uses_biometrics=false answers it.
  * The Art. 5 and Annex III routes are deliberately not governed this way: there an
- * incomplete negative answer still yields to risky wording (see classifyFromSignals).
+ * incomplete negative answer still yields to risky wording (see signalFindings).
  */
 export const TRANSPARENCY_GOVERNING_SIGNAL: Readonly<Record<string, keyof ClassifySignals>> = {
   "art50-1": "interacts_with_natural_persons",
@@ -133,7 +134,7 @@ const DOMAIN_TO_ANNEX_III: Partial<Record<string, number>> = {
   justice: 8,
 };
 
-type BaseResult = Omit<ClassifyOutput, "matched_signals" | "missing_signals" | "next_questions" | "basis">;
+type BaseResult = Omit<ClassifyOutput, "matched_signals" | "missing_signals" | "next_questions" | "basis" | "related_routes">;
 
 function obligationsSummaryForHighRisk(role: ClassifyInput["role"]): string {
   if (role === "provider") {
@@ -350,14 +351,122 @@ function verificationExclusionResult(params: {
   };
 }
 
-function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
+function biometricFinding(
+  s: ClassifySignals,
+  inputRole: ClassifyInput["role"],
+  combined: string,
+  matched: string[],
+  missing: string[],
+): ClassifyOutput | null {
+  const role = roleOrUncertain(inputRole);
+  const hasNonBiometricAnnexDomain = !!(s.domain && DOMAIN_TO_ANNEX_III[s.domain] !== undefined);
+
+  if (s.biometric_sole_purpose_verification) {
+    // A verification signal combined with identification/watchlist wording in
+    // the description is a contradiction, not an exclusion: surface it instead
+    // of letting the signal silently win.
+    if (combined && textIndicatesIdentification(combined)) {
+      matched.push("biometric_sole_purpose_verification CONTRADICTED by identification/watchlist wording in the description");
+      return insufficientFromSignals({
+        matched,
+        missing,
+        role,
+        relevantArticles: ["Annex III(1)", "Annex III(1)(a)", "Art. 6(2)"],
+        obligationsSummary:
+          "The signals state sole-purpose verification, but the description contains identification, watchlist, categorisation or emotion-recognition wording. These are mutually exclusive: the Annex III(1)(a) exclusion covers only 1:1 verification of a claimed identity. Resolve the contradiction before classification - remote biometric identification is high-risk under Annex III(1)(a) and may be prohibited under Art. 5(1)(h) in real-time law-enforcement settings.",
+        caveat: "Contradictory inputs. Do not rely on the verification exclusion until the actual biometric purpose is established.",
+        nextQuestions: [
+          SIGNAL_QUESTIONS.biometric_remote_identification,
+          SIGNAL_QUESTIONS.biometric_law_enforcement,
+          SIGNAL_QUESTIONS.biometric_realtime,
+        ],
+      });
+    }
+    matched.push("uses_biometrics + biometric_sole_purpose_verification → Annex III(1)(a) verification exclusion");
+    if (!hasNonBiometricAnnexDomain) {
+      return verificationExclusionResult({ matched, missing, role });
+    }
+  }
+
+  if (!s.biometric_sole_purpose_verification && !s.biometric_remote_identification && !s.biometric_law_enforcement && !s.biometric_realtime) {
+    // The signal was not set, but the description may still establish 1:1
+    // verification (the canonical e-gate case: match a face against the
+    // holder's own passport). The text path never gets a chance when signals
+    // are present, so the exclusion must be applied here.
+    if (!hasNonBiometricAnnexDomain && combined && isSolePurposeBiometricVerification(combined)) {
+      matched.push("uses_biometrics + description indicates sole-purpose 1:1 verification → Annex III(1)(a) verification exclusion");
+      return verificationExclusionResult({ matched, missing, role });
+    }
+    matched.push("uses_biometrics → biometric use needs Annex III(1) purpose check");
+    if (!hasNonBiometricAnnexDomain) {
+      return insufficientFromSignals({
+        matched,
+        missing,
+        role,
+        relevantArticles: ["Annex III(1)", "Art. 6(2)"],
+        obligationsSummary: "Biometric data processing alone is not enough for Annex III(1). Determine whether the system performs remote biometric identification, biometric categorisation according to sensitive/protected attributes, or emotion recognition, and whether any Art. 5 prohibition applies.",
+        caveat: "Sole-purpose biometric verification is excluded from Annex III(1)(a). Provide the biometric purpose before classifying as high-risk.",
+        nextQuestions: [
+          SIGNAL_QUESTIONS.biometric_sole_purpose_verification,
+          SIGNAL_QUESTIONS.biometric_remote_identification,
+          SIGNAL_QUESTIONS.biometric_law_enforcement,
+        ],
+      });
+    }
+  }
+
+  if (!s.biometric_sole_purpose_verification && (s.biometric_remote_identification || s.biometric_law_enforcement || s.biometric_realtime)) {
+    const category = annexIIICategories.find((c) => c.number === 1)!;
+    const labels = ["uses_biometrics + biometric purpose signals → Annex III(1) Biometrics"];
+    return {
+      ...buildBase({
+        risk_classification: "high-risk",
+        confidence: "medium",
+        relevant_articles: [...category.relevantArticles, "Art. 6(2)"],
+        role_determination: role,
+        obligations_summary: obligationsSummaryForHighRisk(inputRole),
+        annex_iii_category: { number: category.number, name: category.name },
+        caveat: "High-risk classification depends on the biometric use being within Annex III(1) and legally permitted. Sole-purpose biometric verification is excluded from Annex III(1)(a); real-time remote biometric identification in publicly accessible spaces for law enforcement may be prohibited under Art. 5(1)(h).",
+      }),
+      matched_signals: labels,
+      missing_signals: missing,
+      next_questions: [],
+      basis: "signals",
+    };
+  }
+  return null;
+}
+
+type SignalFinding = {
+  signal: keyof ClassifySignals;
+  result: ClassifyOutput;
+  // Verification notes belong to the legacy primary response, never to the
+  // evidence for a separate Annex I or Annex III match.
+  primaryNotes?: string[];
+};
+
+// Rule order defines the primary result. Stop at the first yield by default.
+// With the opt-in, continue on the same facts, without deleting a signal or
+// re-running the text fallback to manufacture a second classification.
+function* signalFindings(input: ClassifyInput): Generator<SignalFinding, ClassifyOutput | null> {
   const s = input.signals;
   if (!s) return null;
-
   const role = roleOrUncertain(input.role);
-  const matched: string[] = [];
   const missing = missingFromSignals(s).map(String);
   const combined = `${input.description ?? ""} ${input.use_case ?? ""}`.trim();
+
+  function finding(
+    signal: keyof ClassifySignals,
+    labels: string[],
+    base: Parameters<typeof buildBase>[0],
+    primaryNotes?: string[],
+  ): SignalFinding {
+    return {
+      signal,
+      primaryNotes,
+      result: { ...buildBase(base), matched_signals: labels, missing_signals: missing, next_questions: [], basis: "signals" },
+    };
+  }
 
   // Prohibited practices (Art. 5) - highest priority
   if (s.performs_social_scoring || s.performs_social_scoring_by_public_authority) {
@@ -388,172 +497,92 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
         ],
       });
     }
-    matched.push(
+    const social = [
       s.performs_social_scoring
         ? "performs_social_scoring → Art. 5(1)(c)"
         : "performs_social_scoring_by_public_authority → Art. 5(1)(c)",
-    );
+    ];
     if (s.social_scoring_unrelated_context) {
-      matched.push("social_scoring_unrelated_context → Art. 5(1)(c)(i)");
+      social.push("social_scoring_unrelated_context → Art. 5(1)(c)(i)");
     }
     if (s.social_scoring_unjustified_or_disproportionate) {
-      matched.push(
+      social.push(
         "social_scoring_unjustified_or_disproportionate → Art. 5(1)(c)(ii)",
       );
     }
-    return {
-      ...buildBase({
+    yield finding(
+      s.performs_social_scoring ? "performs_social_scoring" : "performs_social_scoring_by_public_authority",
+      social,
+      {
         risk_classification: "prohibited",
         confidence: "high",
         relevant_articles: ["Art. 5", "Art. 5(1)(c)"],
         role_determination: role,
         obligations_summary: "Prohibited: social scoring of natural persons or groups based on social behaviour or personal/personality characteristics leading to detrimental treatment (Art. 5(1)(c)). Deployment is not permitted.",
         caveat: "Automated pre-assessment based on signals. Consult legal counsel for definitive classification.",
-      }),
-      matched_signals: matched,
-      missing_signals: missing,
-      next_questions: [],
-      basis: "signals",
-    };
+      },
+    );
   }
 
-  if (s.uses_biometrics && s.biometric_realtime && s.biometric_law_enforcement && s.biometric_publicly_accessible_space) {
-    matched.push("uses_biometrics + biometric_realtime + biometric_law_enforcement + biometric_publicly_accessible_space → Art. 5(1)(h)");
-    return {
-      ...buildBase({
+  const publicIdentification = s.uses_biometrics && s.biometric_realtime &&
+    s.biometric_law_enforcement && s.biometric_publicly_accessible_space;
+  if (publicIdentification) {
+    yield finding(
+      "biometric_publicly_accessible_space",
+      ["uses_biometrics + biometric_realtime + biometric_law_enforcement + biometric_publicly_accessible_space → Art. 5(1)(h)"],
+      {
         risk_classification: "prohibited",
         confidence: "high",
         relevant_articles: ["Art. 5", "Art. 5(1)(h)"],
         role_determination: role,
         obligations_summary: "Prohibited: real-time remote biometric identification in publicly accessible spaces for law enforcement (Art. 5(1)(h)). Narrow statutory exceptions apply only with prior judicial/administrative authorisation.",
         caveat: "Automated pre-assessment based on signals. Narrow Art. 5(1)(h) exceptions may apply for specific serious crimes - consult legal counsel.",
-      }),
-      matched_signals: matched,
-      missing_signals: missing,
-      next_questions: [],
-      basis: "signals",
-    };
+      },
+    );
   }
 
   if (s.performs_emotion_recognition_workplace_or_school) {
-    matched.push("performs_emotion_recognition_workplace_or_school → Art. 5(1)(f)");
-    return {
-      ...buildBase({
+    yield finding(
+      "performs_emotion_recognition_workplace_or_school",
+      ["performs_emotion_recognition_workplace_or_school → Art. 5(1)(f)"],
+      {
         risk_classification: "prohibited",
         confidence: "high",
         relevant_articles: ["Art. 5", "Art. 5(1)(f)"],
         role_determination: role,
         obligations_summary: "Prohibited: emotion recognition in the workplace or educational institutions (Art. 5(1)(f)). Medical or safety-purpose exceptions exist - consult legal counsel.",
         caveat: "Automated pre-assessment based on signals.",
-      }),
-      matched_signals: matched,
-      missing_signals: missing,
-      next_questions: [],
-      basis: "signals",
-    };
+      },
+    );
   }
 
-  if (s.uses_biometrics) {
-    const hasNonBiometricAnnexDomain = !!(s.domain && DOMAIN_TO_ANNEX_III[s.domain] !== undefined);
-
-    if (s.biometric_sole_purpose_verification) {
-      // A verification signal combined with identification/watchlist wording in
-      // the description is a contradiction, not an exclusion: surface it instead
-      // of letting the signal silently win.
-      if (combined && textIndicatesIdentification(combined)) {
-        matched.push("biometric_sole_purpose_verification CONTRADICTED by identification/watchlist wording in the description");
-        return insufficientFromSignals({
-          matched,
-          missing,
-          role,
-          relevantArticles: ["Annex III(1)", "Annex III(1)(a)", "Art. 6(2)"],
-          obligationsSummary:
-            "The signals state sole-purpose verification, but the description contains identification, watchlist, categorisation or emotion-recognition wording. These are mutually exclusive: the Annex III(1)(a) exclusion covers only 1:1 verification of a claimed identity. Resolve the contradiction before classification - remote biometric identification is high-risk under Annex III(1)(a) and may be prohibited under Art. 5(1)(h) in real-time law-enforcement settings.",
-          caveat: "Contradictory inputs. Do not rely on the verification exclusion until the actual biometric purpose is established.",
-          nextQuestions: [
-            SIGNAL_QUESTIONS.biometric_remote_identification,
-            SIGNAL_QUESTIONS.biometric_law_enforcement,
-            SIGNAL_QUESTIONS.biometric_realtime,
-          ],
-        });
-      }
-      matched.push("uses_biometrics + biometric_sole_purpose_verification → Annex III(1)(a) verification exclusion");
-      if (!hasNonBiometricAnnexDomain) {
-        return verificationExclusionResult({ matched, missing, role });
-      }
-    }
-
-    if (!s.biometric_sole_purpose_verification && !s.biometric_remote_identification && !s.biometric_law_enforcement && !s.biometric_realtime) {
-      // The signal was not set, but the description may still establish 1:1
-      // verification (the canonical e-gate case: match a face against the
-      // holder's own passport). The text path never gets a chance when signals
-      // are present, so the exclusion must be applied here.
-      if (!hasNonBiometricAnnexDomain && combined && isSolePurposeBiometricVerification(combined)) {
-        matched.push("uses_biometrics + description indicates sole-purpose 1:1 verification → Annex III(1)(a) verification exclusion");
-        return verificationExclusionResult({ matched, missing, role });
-      }
-      matched.push("uses_biometrics → biometric use needs Annex III(1) purpose check");
-      if (!hasNonBiometricAnnexDomain) {
-        return insufficientFromSignals({
-          matched,
-          missing,
-          role,
-          relevantArticles: ["Annex III(1)", "Art. 6(2)"],
-          obligationsSummary: "Biometric data processing alone is not enough for Annex III(1). Determine whether the system performs remote biometric identification, biometric categorisation according to sensitive/protected attributes, or emotion recognition, and whether any Art. 5 prohibition applies.",
-          caveat: "Sole-purpose biometric verification is excluded from Annex III(1)(a). Provide the biometric purpose before classifying as high-risk.",
-          nextQuestions: [
-            SIGNAL_QUESTIONS.biometric_sole_purpose_verification,
-            SIGNAL_QUESTIONS.biometric_remote_identification,
-            SIGNAL_QUESTIONS.biometric_law_enforcement,
-          ],
-        });
-      }
-    }
-
-    if (!s.biometric_sole_purpose_verification && (s.biometric_remote_identification || s.biometric_law_enforcement || s.biometric_realtime)) {
-      const category = annexIIICategories.find((c) => c.number === 1)!;
-      matched.push("uses_biometrics + biometric purpose signals → Annex III(1) Biometrics");
-      return {
-        ...buildBase({
-          risk_classification: "high-risk",
-          confidence: "medium",
-          relevant_articles: [...category.relevantArticles, "Art. 6(2)"],
-          role_determination: role,
-          obligations_summary: obligationsSummaryForHighRisk(input.role),
-          annex_iii_category: { number: category.number, name: category.name },
-          caveat: "High-risk classification depends on the biometric use being within Annex III(1) and legally permitted. Sole-purpose biometric verification is excluded from Annex III(1)(a); real-time remote biometric identification in publicly accessible spaces for law enforcement may be prohibited under Art. 5(1)(h).",
-        }),
-        matched_signals: matched,
-        missing_signals: missing,
-        next_questions: [],
-        basis: "signals",
-      };
-    }
+  // Preserve the original verification notes for a primary Annex I/III
+  // result. A prohibited identification use is not a second, permitted use.
+  const matched: string[] = [];
+  if (s.uses_biometrics && !publicIdentification) {
+    const result = biometricFinding(s, input.role, combined, matched, missing);
+    if (result) yield { signal: "uses_biometrics", result };
   }
 
   // Annex I (regulated-product safety component) → high-risk only when both Art. 6(1) conditions are met
   if (s.is_safety_component_of_regulated_product) {
     if (s.requires_third_party_conformity_assessment === true) {
-      matched.push("is_safety_component_of_regulated_product + requires_third_party_conformity_assessment → Art. 6(1) (Annex I)");
-      return {
-        ...buildBase({
+      yield finding(
+        "is_safety_component_of_regulated_product",
+        ["is_safety_component_of_regulated_product + requires_third_party_conformity_assessment → Art. 6(1) (Annex I)"],
+        {
           risk_classification: "high-risk",
           confidence: "high",
           relevant_articles: ["Art. 6(1)", "Annex I"],
           role_determination: role,
           obligations_summary: obligationsSummaryForHighRisk(input.role),
           caveat: "High-risk via Art. 6(1) requires both Annex I product coverage and required third-party conformity assessment under the applicable Union harmonisation legislation.",
-        }),
-        matched_signals: matched,
-        missing_signals: missing,
-        next_questions: [],
-        basis: "signals",
-      };
-    }
-
-    if (!s.domain || DOMAIN_TO_ANNEX_III[s.domain] === undefined) {
+        },
+        matched,
+      );
+    } else if (!s.domain || DOMAIN_TO_ANNEX_III[s.domain] === undefined) {
       matched.push("is_safety_component_of_regulated_product → Art. 6(1) third-party conformity condition not met or unknown");
-      return insufficientFromSignals({
+      const result = insufficientFromSignals({
         matched,
         missing,
         role,
@@ -568,6 +597,7 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
             ? [SIGNAL_QUESTIONS.requires_third_party_conformity_assessment]
             : [SIGNAL_QUESTIONS.domain],
       });
+      yield { signal: "is_safety_component_of_regulated_product", result };
     }
   }
 
@@ -575,10 +605,10 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
   if (s.domain && DOMAIN_TO_ANNEX_III[s.domain] !== undefined) {
     const categoryNumber = DOMAIN_TO_ANNEX_III[s.domain]!;
     const category = annexIIICategories.find((c) => c.number === categoryNumber)!;
-    matched.push(`domain=${s.domain} → Annex III(${category.number}) ${category.name}`);
-
-    return {
-      ...buildBase({
+    yield finding(
+      "domain",
+      [`domain=${s.domain} → Annex III(${category.number}) ${category.name}`],
+      {
         risk_classification: "high-risk",
         confidence: "high",
         relevant_articles: [...category.relevantArticles, "Art. 6(2)"],
@@ -586,47 +616,38 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
         obligations_summary: obligationsSummaryForHighRisk(input.role),
         annex_iii_category: { number: category.number, name: category.name },
         caveat: "Art. 6(3) exception may apply if the system performs only a narrow procedural task with no material influence on decision-making AND does not perform profiling of natural persons. Use euaiact_assess_art6_3_exception to evaluate.",
-      }),
-      matched_signals: matched,
-      missing_signals: missing,
-      next_questions: [],
-      basis: "signals",
-    };
+      },
+      matched,
+    );
   }
 
   // Art. 50 limited risk via signals
   if (s.generates_synthetic_content) {
-    matched.push("generates_synthetic_content → Art. 50(2)/50(4)");
-    return {
-      ...buildBase({
+    yield finding(
+      "generates_synthetic_content",
+      ["generates_synthetic_content → Art. 50(2)/50(4)"],
+      {
         risk_classification: "limited",
         confidence: "high",
         relevant_articles: ["Art. 50", "Art. 50(2)", "Art. 50(4)"],
         role_determination: role,
         obligations_summary: "Limited-risk transparency obligations: generated content must be marked in a machine-readable format (Art. 50(2)); deepfakes and AI-generated text on matters of public interest must be disclosed (Art. 50(4)).",
-      }),
-      matched_signals: matched,
-      missing_signals: missing,
-      next_questions: [],
-      basis: "signals",
-    };
+      },
+    );
   }
 
   if (s.interacts_with_natural_persons) {
-    matched.push("interacts_with_natural_persons → Art. 50(1)");
-    return {
-      ...buildBase({
+    yield finding(
+      "interacts_with_natural_persons",
+      ["interacts_with_natural_persons → Art. 50(1)"],
+      {
         risk_classification: "limited",
         confidence: "high",
         relevant_articles: ["Art. 50", "Art. 50(1)"],
         role_determination: role,
         obligations_summary: "Limited-risk transparency obligation: natural persons must be informed that they are interacting with an AI system (Art. 50(1)), unless obvious from context.",
-      }),
-      matched_signals: matched,
-      missing_signals: missing,
-      next_questions: [],
-      basis: "signals",
-    };
+      },
+    );
   }
 
   // Comprehensively negative signal set → minimal. A caller who answered the
@@ -851,6 +872,78 @@ function classifyFromText(input: ClassifyInput): ClassifyOutput {
   };
 }
 
+const REVIEW_QUESTIONS: Partial<Record<keyof ClassifySignals, string>> = {
+  biometric_publicly_accessible_space: "Where does real-time identification take place, and who uses it for law enforcement?",
+  performs_emotion_recognition_workplace_or_school: "What is the purpose of inferring emotions in this workplace or school?",
+  uses_biometrics: "Which biometric function is used, and does it go beyond verifying a claimed identity?",
+  is_safety_component_of_regulated_product: "Which product legislation requires third-party assessment for this safety component?",
+  domain: "Which decision does this use influence, and does it involve profiling?",
+  generates_synthetic_content: "What material does the system generate or manipulate, and who publishes it?",
+  interacts_with_natural_persons: "When someone first uses this feature, how will they know they are interacting with AI?",
+};
+
+function relatedRoute({ signal, result }: SignalFinding, primary: ClassifyOutput): RelatedRoute | null {
+  const { risk_classification: risk, role_determination: role, annex_iii_category: category } = result;
+  // Unresolved checks are never matches. Social scoring is always first.
+  const question = REVIEW_QUESTIONS[signal];
+  if (risk === "insufficient_information" || risk === "minimal" || !question) return null;
+  const route = risk === "limited" ? "transparency_duty" : risk === "high-risk" ? "high_risk" : "prohibited";
+  const next_call: RelatedRoute["next_call"] = risk === "high-risk" && (role === "provider" || role === "deployer")
+    ? {
+        name: "euaiact_get_obligations",
+        arguments: {
+          role,
+          risk_level: "high-risk",
+          high_risk_source: category ? "annex_iii" : "annex_i",
+          ...(category && { annex_iii_point: category.number }),
+        },
+      }
+    : {
+        name: "euaiact_get_article",
+        arguments: { article: risk === "prohibited" ? "5" : risk === "limited" ? "50" : "6" },
+      };
+  const notices = [
+    primary.risk_classification === "prohibited" && "This separate check does not authorize the prohibited practice.",
+    risk === "prohibited" && result.obligations_summary,
+    result.caveat,
+  ].filter(Boolean);
+  return {
+    route,
+    signal,
+    matched_signals: result.matched_signals,
+    confidence: result.confidence,
+    relevant_articles: result.relevant_articles,
+    annex_iii_category: category,
+    caveat: notices.join(" ") || null,
+    review_question: question,
+    next_call,
+  };
+}
+
+function classify(input: ClassifyInput): ClassifyOutput {
+  const findings = signalFindings(input);
+  const first = findings.next();
+  const primary = first.done ? first.value ?? classifyFromText(input) : first.value.result;
+  if (!first.done && first.value.primaryNotes?.length) {
+    primary.matched_signals = [...first.value.primaryNotes, ...primary.matched_signals];
+  }
+  if (!input.include_related_routes) return primary;
+
+  const related_routes: RelatedRoute[] = [];
+  if (!first.done && primary.risk_classification !== "insufficient_information") {
+    const s = input.signals;
+    for (const finding of findings) {
+      // A timing or location flag cannot establish a second identification
+      // practice when the caller says verification only or denies identification.
+      if ((finding.signal === "biometric_publicly_accessible_space" || finding.signal === "uses_biometrics") &&
+          (s?.biometric_sole_purpose_verification || s?.biometric_remote_identification === false)) continue;
+      const match = relatedRoute(finding, primary);
+      if (match) related_routes.push(match);
+    }
+  }
+  return { ...primary, related_routes };
+}
+
 // ---------------------------------------------------------------------------
 // Registration
 // ---------------------------------------------------------------------------
@@ -861,7 +954,7 @@ export function registerClassifyTool(server: McpServer): void {
     {
       title: "Classify AI System Under EU AI Act",
       description:
-        "Classify an AI system's risk level under the EU AI Act (Regulation 2024/1689). HOW TO CALL: derive the structured `signals` from the user's description yourself and pass them together with `description`. The result is decided deterministically on the signals; free text alone is only matched against keywords and often returns insufficient_information. Set a signal only when the description supports it and leave it out otherwise; never guess, and never infer `signals.domain` from the sector a system operates in (read that field's description). missing_signals lists unprovided fields, including optional context; it is not a checklist of facts required for the reported result. Relay next_questions where present, then call again with the answers. A matched route does not establish that every other route has been ruled out. Returns risk classification, applicable Annex III category, relevant articles, provider/deployer determination, matched signals, and follow-up questions the agent should relay. Note: Art. 6(3) exceptions require documented justification and cannot be auto-applied; use euaiact_assess_art6_3_exception.",
+        "Classify an AI system's risk level under the EU AI Act (Regulation 2024/1689). HOW TO CALL: derive the structured `signals` from the user's description yourself and pass them together with `description`. The result is decided deterministically on the signals; free text alone is only matched against keywords and often returns insufficient_information. Set a signal only when the description supports it and leave it out otherwise; never guess, and never infer `signals.domain` from the sector a system operates in (read that field's description). missing_signals lists unprovided fields, including optional context; it is not a checklist of facts required for the reported result. Relay next_questions where present, then call again with the answers. For overlapping practices, set include_related_routes=true to see additional Art. 5, Annex I/III and Art. 50 signal matches with review questions and suggested calls. No additional matches are inferred from text or an unresolved primary result. An empty array does not rule out other routes. Returns risk classification, applicable Annex III category, relevant articles, provider/deployer determination, matched signals, and follow-up questions the agent should relay. Note: Art. 6(3) exceptions require documented justification and cannot be auto-applied; use euaiact_assess_art6_3_exception.",
       annotations: {
         title: "Classify AI System Under EU AI Act",
         readOnlyHint: true,
@@ -872,10 +965,6 @@ export function registerClassifyTool(server: McpServer): void {
       inputSchema: classifyInputSchema,
       outputSchema: classifyOutputSchema,
     },
-    async (input: ClassifyInput): Promise<any> => {
-      const signalsResult = classifyFromSignals(input);
-      if (signalsResult) return formatReturn(signalsResult);
-      return formatReturn(classifyFromText(input));
-    },
+    async (input: ClassifyInput) => formatReturn(classify(input)),
   );
 }

@@ -137,6 +137,9 @@ export const classifyInputSchema = z.object({
     .describe("Specific context where the system is deployed"),
   role: z.enum(["provider", "deployer", "unknown"]).optional().default("unknown"),
   signals: classifySignalsSchema,
+  include_related_routes: z.boolean().optional().describe(
+    "Set true for additional structured matches, each with a review question and a suggested read-only tool call. The primary classification stays unchanged.",
+  ),
 }).strict();
 
 export const annexIIICategoryRefSchema = z
@@ -145,6 +148,38 @@ export const annexIIICategoryRefSchema = z
     name: z.string(),
   })
   .nullable();
+
+// Only propose calls that can run with known facts. In particular, never
+// assume a role or supply a default answer to the Article 6(3) questions.
+const nextCallSchema = z.discriminatedUnion("name", [
+  z.object({
+    name: z.literal("euaiact_get_article"),
+    arguments: z.object({ article: z.enum(["5", "6", "50"]) }).strict(),
+  }).strict(),
+  z.object({
+    name: z.literal("euaiact_get_obligations"),
+    arguments: z.object({
+      role: z.enum(["provider", "deployer"]),
+      risk_level: z.literal("high-risk"),
+      high_risk_source: z.enum(["annex_i", "annex_iii"]),
+      annex_iii_point: z.number().int().min(1).max(8).optional(),
+    }).strict(),
+  }).strict(),
+]);
+
+const relatedRouteSchema = z.object({
+  route: z.enum(["prohibited", "high_risk", "transparency_duty"]),
+  signal: classifySignalsSchema.unwrap().keyof(),
+  matched_signals: z.array(z.string()),
+  confidence: z.enum(["high", "medium", "low"]),
+  relevant_articles: z.array(z.string()),
+  annex_iii_category: annexIIICategoryRefSchema,
+  caveat: z.string().nullable(),
+  review_question: z.string(),
+  next_call: nextCallSchema,
+}).strict();
+
+export type RelatedRoute = z.infer<typeof relatedRouteSchema>;
 
 export const classifyOutputSchema = z.object({
   risk_classification: z.enum(["prohibited", "high-risk", "limited", "minimal", "insufficient_information"]),
@@ -162,7 +197,9 @@ export const classifyOutputSchema = z.object({
   next_questions: z.array(z.string()).describe("Suggested user questions for unresolved facts. May be empty when a route matches even though other signals were not supplied."),
   /** Basis of the classification: "signals" (rule-based) or "text" (keyword match) or "default". */
   basis: z.enum(["signals", "text", "default"]),
-  /** Optional deep-dive link on lexbeam.com for this classification. */
+  related_routes: z.array(relatedRouteSchema).optional().describe(
+    "One entry per additional matched rule in priority order. Empty for text-only or unresolved results. Additional checks never authorize a prohibited practice.",
+  ),
 });
 
 export type ClassifyInput = z.infer<typeof classifyInputSchema>;

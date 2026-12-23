@@ -11,8 +11,37 @@ const transport = new StdioClientTransport({
   args: [fileURLToPath(new URL("../dist/index.js", import.meta.url))],
 });
 
-try {
-  await client.connect(transport);
+async function compareDesigns() {
+  console.log("Synthetic recruitment assistant • applicant ranking and direct interaction");
+  for (const enabled of [true, false]) {
+    const response = await client.callTool({
+      name: "euaiact_classify_system",
+      arguments: {
+        role: "provider",
+        include_related_routes: true,
+        signals: {
+          domain: "employment",
+          interacts_with_natural_persons: true,
+          performs_emotion_recognition_workplace_or_school: enabled,
+        },
+      },
+    });
+    const result = response.structuredContent;
+    if (response.isError || !result?.related_routes) throw new Error("Expected a classifier response with related routes");
+    console.log("\nWorkplace emotion inference " + (enabled ? "enabled" : "disabled"));
+    console.log("Primary • " + result.risk_classification + " • " + result.relevant_articles.join(", "));
+    console.log(result.obligations_summary);
+    if (result.caveat) console.log(result.caveat);
+    for (const match of result.related_routes) {
+      console.log("\n  " + match.route + " • " + match.matched_signals.join(", "));
+      if (match.caveat) console.log("  " + match.caveat);
+      console.log("  " + match.review_question);
+      console.log("  Suggested call • " + match.next_call.name + " " + JSON.stringify(match.next_call.arguments));
+    }
+  }
+}
+
+async function assessProfile() {
   const response = await client.callTool({ name: "euaiact_assess_system", arguments: profile });
   if (response.isError || !response.structuredContent) {
     throw new Error(response.content.find((part) => part.type === "text")?.text ?? "No assessment returned");
@@ -31,6 +60,12 @@ try {
   console.log("\nLimitations");
   for (const limit of classification.limitations) console.log("- " + limit);
   for (const call of result.recommended_next_calls) console.log("\nSuggested call: " + call.tool_name + "\n" + call.reason);
+}
+
+try {
+  await client.connect(transport);
+  if (process.argv.includes("--routes")) await compareDesigns();
+  else await assessProfile();
 } finally {
   await client.close();
 }
