@@ -23,7 +23,9 @@ try {
   console.log(profile.intended_use.intended_purpose.value);
   console.log("\nClassification: " + classification.status);
   console.log("Routes: " + (classification.routes.map(({ route }) => route).join(", ") || "none identified"));
-  console.log("Impact: " + (result.impact.inherent_impact?.description ?? result.impact.status));
+  const groups = result.impact.relevant_affected_groups.map(({ label }) => label);
+  console.log("Affected groups: " + (groups.join(", ") || "unspecified"));
+  console.log("Impact categories: " + (result.impact.inherent_impact?.categories.join(", ") || "unspecified"));
   console.log("Implementation readiness: " + result.implementation_readiness.readiness_state);
   for (const fact of result.missing_facts) console.log("Open question: " + fact.question);
   console.log("\nLimitations");
