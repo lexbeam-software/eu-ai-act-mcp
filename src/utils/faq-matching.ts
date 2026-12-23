@@ -17,22 +17,37 @@ const directLiteracyForms = [
   /^(?:since when|when) do literacy_topic (?:duties|obligations|requirements) apply$/,
 ];
 
+// “High-risk AI” otherwise outweighs QMS in the general FAQ matcher. Match
+// whole questions so mixed topics and other article references fall through.
+const directQmsForms = [
+  /^do (?:providers of )?high[ -]risk ai systems (?:need|require) a (?:qms|quality management system)$/,
+  /^do (?:i|we) need a (?:qms|quality management system) for (?:a high[ -]risk ai system|high[ -]risk ai systems)$/,
+  /^what are (?:the )?(?:qms|quality management system) requirements for high[ -]risk ai systems$/,
+  /^what must a (?:qms|quality management system) for high[ -]risk ai(?: systems)? cover$/,
+  /^brauchen (?:anbieter von )?hochrisiko-ki-systeme(?:n)? ein (?:qms|qualitätsmanagementsystem)$/,
+];
+
 /**
- * Narrow query aliases for the existing literacy FAQ. Keep this separate from
+ * Narrow query aliases for existing FAQs. Keep this separate from
  * classifier keyword matching: spelling and language aliases are not risk rules.
  * Explicit references to another article must not be swallowed by Article 4.
  */
 export function findFaqMatch(question: string) {
   const normalized = question.toLowerCase().normalize("NFKC").replace(/\s+/g, " ").trim();
+  const directQuestion = normalized.replace(/[?!.]+$/, "").trim();
+  if (directQmsForms.some((form) => form.test(directQuestion))) {
+    const item = faqDatabase.find((entry) => entry.id === "faq-27-quality-management-system")!;
+    return { item, confidence: "high" as const, score: 1 };
+  }
+
   const references = [...normalized.matchAll(/\b(?:article|artikel|art)\.?\s*(\d+[a-z]?)(?![\w])/g)]
     .map((match) => match[1]);
   const literacyTopic = /\b(?:ai[\s-]+(?:literacy|competenc(?:e|y))|ki[\s-]*(?:kompetenz|schulung(?:en)?))\b/.test(normalized);
   const onlyArticleFour = references.length > 0 && references.every((article) => article === "4");
   const referencePattern = /\b(?:article|artikel|art)\.?\s*4\b/g;
-  const genericQuestion = normalized.replace(referencePattern, "article_ref")
+  const genericQuestion = directQuestion.replace(referencePattern, "article_ref")
     .replace(/\b(?:ai[\s-]+(?:literacy|competenc(?:e|y))|ki[\s-]*kompetenz)\b/g, "literacy_topic")
-    .replace(/\bki[\s-]*schulung(?:en)?\b/g, "literacy_training")
-    .replace(/[?!.]+$/, "").trim();
+    .replace(/\bki[\s-]*schulung(?:en)?\b/g, "literacy_training");
   const directLookup = /^(?:article_ref|what does article_ref (?:say|require)|what is article_ref|was (?:regelt|verlangt|besagt) article_ref)$/.test(genericQuestion);
   const directLiteracyQuestion = directLiteracyForms.some((form) => form.test(genericQuestion));
   if ((onlyArticleFour && directLookup) || ((references.length === 0 || onlyArticleFour) && literacyTopic && directLiteracyQuestion)) {

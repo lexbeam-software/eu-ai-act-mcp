@@ -2378,6 +2378,9 @@ console.log("\n🌐 HTTP HANDLER");
       // Reported by the test below.
     }
     await client.close().catch(() => {});
+    const annexDescription = sdkTools.find((tool) => tool.name === "euaiact_annex_iv_checklist")?.description ?? "";
+    test("http: Annex IV advertises checklist format and keeps the guidance caveat",
+      annexDescription.includes("'checklist'") && annexDescription.includes("Markdown") && annexDescription.includes("non-binding"));
     test("http: the official SDK client connects, lists 10 tools and calls one", sdkTools.length === 10 && sdkCall !== null && !sdkCall.isError);
   }
   const rpcCall = async (name, args) => {
@@ -2665,6 +2668,20 @@ console.log("\nAgent input and FAQ contracts");
   }
   test("article lookup does not silently drop paragraph suffixes", findArticle("Artikel 4(2)") === null);
   for (const question of [
+    "Do high-risk AI systems require a quality management system?",
+    "Do providers of high-risk AI systems need a QMS?",
+    "What are the QMS requirements for high-risk AI systems?",
+    "Do I need a QMS for a high-risk AI system?",
+    "  WHAT must a QMS for high risk AI cover?! ",
+    "Brauchen Hochrisiko-KI-Systeme ein Qualitätsmanagementsystem?",
+    "Brauchen Anbieter von Hochrisiko-KI-Systemen ein QMS?",
+  ]) {
+    const result = structured(await callTool("euaiact_answer_question", { question }));
+    test(`quality management FAQ: ${question}`, result.match_status === "matched" && result.confidence === "high" &&
+      result.matched_question === "Is a quality management system (QMS) required, and what must it cover?" &&
+      result.article_references[0] === "Art. 17");
+  }
+  for (const question of [
     "What does Article 4 require for AI literacy?",
     "What are the AI literacy duties for deployers?",
     "Artikel 4", "Art. 4", "Welche Pflichten zur KI-Kompetenz gelten nach Artikel 4?",
@@ -2703,6 +2720,11 @@ console.log("\nAgent input and FAQ contracts");
   {
     const { findFaqMatch } = await import("./dist/utils/faq-matching.js");
     for (const question of [
+      "What is a high-risk AI system?",
+      "Do high-risk AI systems require a risk management system?",
+      "Do high-risk AI systems require a QMS under Article 9?",
+      "Do high-risk AI systems need a QMS and AI literacy training?",
+      "Brauchen Hochrisiko-KI-Systeme ein QMS nach Artikel 4?",
       "What is AI literacy enforcement?",
       "What AI literacy duties apply to deployers outside the EU?",
       "Welche Pflichten zur KI-Kompetenz gelten für Betreiber außerhalb der EU?",
@@ -2715,7 +2737,7 @@ console.log("\nAgent input and FAQ contracts");
       const result = findFaqMatch(question);
       const ordinary = findBestMatch(question,
         faqDatabase.map((entry) => ({ ...entry, _search: `${entry.question} ${entry.keywords.join(" ")}` })), "_search");
-      test(`literacy allow-list: other wording uses normal matcher ${question}`,
+      test(`FAQ allow-list: other wording uses normal matcher ${question}`,
         result.item?.id === ordinary.item?.id && result.score === ordinary.score && result.confidence === ordinary.confidence);
     }
     for (const question of [

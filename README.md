@@ -51,6 +51,12 @@ results. The server explains which question to investigate next. After installat
 
 ## What's new
 
+### 1.7.6: quality management questions
+
+Ask `euaiact_answer_question` “Do high-risk AI systems require a quality management system?” or
+“Brauchen Hochrisiko-KI-Systeme ein Qualitätsmanagementsystem?” to get the existing Article 17 FAQ.
+The Annex IV tool description also explains how to request a Markdown checklist.
+
 ### 1.7.5: request limits and Zod 4
 
 A maintenance and security release of 23 December 2026. Tools, required inputs, defaults and assessment results are unchanged.

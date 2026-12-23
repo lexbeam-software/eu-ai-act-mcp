@@ -32,7 +32,8 @@ export function registerAnnexIvTool(server: McpServer): void {
     {
       title: "Annex IV Technical Documentation Checklist",
       description:
-        GUIDANCE_NOTE,
+        "Returns the nine Annex IV technical documentation items, related articles and implementation prompts. " +
+        "Set format to 'checklist' for Markdown checkboxes. " + GUIDANCE_NOTE,
       annotations: {
         title: "Annex IV Technical Documentation Checklist",
         readOnlyHint: true,

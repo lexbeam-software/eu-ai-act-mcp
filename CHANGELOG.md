@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.6] - 2026-12-23
+
+- Route direct English and German high-risk AI quality management questions to the existing Article 17 FAQ.
+  Previously, some returned a classification FAQ or no match.
+- Explain the Markdown option in the Annex IV checklist tool description.
+- Include the README updates for 1.7.5 in the npm package.
+
 ## [1.7.5] - 2026-12-23
 
 A maintenance and security release. The npm package now carries the request limits that the hosted endpoint has
