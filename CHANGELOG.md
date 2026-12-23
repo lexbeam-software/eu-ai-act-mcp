@@ -6,34 +6,46 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
-### Added
+## [1.7.5] - 2026-12-23
 
-- Run `npm run demo` in a source checkout to assess the synthetic recruitment example over local MCP stdio.
-- The front page serves a 1200 × 630 JPEG at `/og.jpg` for Open Graph and X previews.
-- The npm staging workflow checks the release commit author, committer and co-author trailers before installing dependencies.
-
-### Changed
-
-- All ten tools explicitly declare `destructiveHint: false`. Both the HTTP suite and the installed package
-  check the read-only, destructive and open-world annotations.
-
-- Harmonised standards re-read on 21 December 2026 (`STANDARDS_REVIEWED_ON`). No new act in the Official Journal and
-  no change on the Commission's standardisation and guidance pages: EN 18286:2026 remains the only harmonised
-  standard with a published reference, and the high-risk classification guidelines remain a draft. Only the review
-  date and the page dates move; no statement about the law changes.
+A maintenance and security release. The npm package now carries the request limits that the hosted endpoint has
+applied since 10 November 2026, and it moves to Zod 4. Tools, required inputs, defaults and assessment results are
+unchanged. The wording of input validation errors changes with Zod 4.
 
 ### Security
 
 - Request limits on the server (GHSA-46jr-4wx8-v453, GHSA-f897-62hf-6gxq). A `tools/call` may carry at most 5,000
-  array elements and object members in its arguments, and the hosted endpoint accepts a request body of at most
+  array elements and object members in its arguments, and the HTTP endpoint accepts a request body of at most
   128 KiB. A call over the element limit returns a tool error, a larger body answers 413, and a batch of more than
   100 messages answers 400. The largest fixture profile for `euaiact_assess_system` uses 486 elements in 17 KiB, so
   no answer changes.
 - `@modelcontextprotocol/sdk` is required at 1.32.2 or later (was 1.30.0). The SDK ships both limits switched off
   or wide, so the server sets them itself.
-- Updated Zod to 4.6.7, cross-spawn to 7.1.2 and Hono to 4.13.28. The request limits remain in place.
-  Zod 4 expands repeated schemas in `tools/list`. The ten tools keep their required inputs and defaults.
-- Updated the development runner tsx to 4.23.16 to use esbuild 0.28.2.
+- `zod` is required at 4.6.7 or later (was 3.24.0), which fixes GHSA-mrhx-c7xc-m3w5. The request limits remain in
+  place.
+- Lockfile: cross-spawn 7.1.2, Hono 4.13.28 and, for development only, tsx 4.23.16 with esbuild 0.28.2.
+
+### Added
+
+- `npm run demo` in a source checkout assesses the synthetic recruitment example over local MCP stdio.
+- The front page serves a 1200 × 630 JPEG at `/og.jpg` for Open Graph and X previews.
+- The npm staging workflow checks the release commit author, committer and co-author trailers before installing
+  dependencies.
+
+### Changed
+
+- All ten tools explicitly declare `destructiveHint: false`. Both the HTTP suite and the installed package
+  check the read-only, destructive and open-world annotations.
+- The input schema of `euaiact_assess_system` defines its repeated string and boolean facts once, under
+  `definitions`, and refers to them. Zod 4 would otherwise write them out in full and grow the tool list from 65 KB
+  to 104 KB; it is 70 KB now. The schema accepts and rejects the same profiles.
+- The output schema of `euaiact_assess_system` advertises an upper bound for `duration_ms` and a pattern for
+  `generated_at`.
+- Harmonised standards re-read on 21 December 2026 (`STANDARDS_REVIEWED_ON`). No new act in the Official Journal and
+  no change on the Commission's standardisation and guidance pages: EN 18286:2026 remains the only harmonised
+  standard with a published reference, and the high-risk classification guidelines remain a draft. Answers that cite
+  the review carry the new date, and `euaiact://standards` adds that the Commission will incorporate the feedback on
+  that draft before adoption. No statement about the law changes.
 
 ## [1.7.4] - 2026-10-20
 
