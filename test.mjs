@@ -255,6 +255,103 @@ function structured(r) {
   return r.structuredContent;
 }
 
+// The classifier keeps the first result for old clients. Related matches
+// are independent checks on the supplied signals, never a new overall tier.
+{
+  const quick = async (input) => structured(await callTool("euaiact_classify_system", input));
+  const inspect = async (signals, role = "unknown") => quick({ signals, role, include_related_routes: true });
+  const interaction = { interacts_with_natural_persons: true };
+  const ranking = { domain: "employment" };
+  const emotion = { performs_emotion_recognition_workplace_or_school: true };
+  const generated = { generates_synthetic_content: true };
+  const product = { is_safety_component_of_regulated_product: true, requires_third_party_conformity_assessment: true };
+  const scoring = { performs_social_scoring: true, social_scoring_unrelated_context: true };
+  const publicId = { uses_biometrics: true, biometric_realtime: true, biometric_law_enforcement: true, biometric_publicly_accessible_space: true };
+  const signals = { ...ranking, ...emotion, ...interaction };
+  const cases = [
+    [ranking, "high-risk", []],
+    [interaction, "limited", []],
+    [emotion, "prohibited", []],
+    [{ ...ranking, ...interaction }, "high-risk", ["interacts_with_natural_persons"]],
+    [{ ...ranking, ...emotion }, "prohibited", ["domain"]],
+    [{ ...interaction, ...emotion }, "prohibited", ["interacts_with_natural_persons"]],
+    [signals, "prohibited", ["domain", "interacts_with_natural_persons"]],
+    [{ ...ranking, interacts_with_natural_persons: false, performs_emotion_recognition_workplace_or_school: false }, "high-risk", []],
+    [{ ...generated, ...interaction }, "limited", ["interacts_with_natural_persons"]],
+    [{ ...scoring, ...publicId, ...emotion, ...product, ...ranking, ...generated, ...interaction }, "prohibited",
+      ["biometric_publicly_accessible_space", "performs_emotion_recognition_workplace_or_school",
+       "is_safety_component_of_regulated_product", "domain", "generates_synthetic_content", "interacts_with_natural_persons"]],
+    [{ ...emotion, ...interaction, is_safety_component_of_regulated_product: true }, "prohibited", ["interacts_with_natural_persons"]],
+    [{ ...ranking, ...emotion, uses_biometrics: true, biometric_sole_purpose_verification: true }, "prohibited", ["domain"]],
+    [{ ...scoring, ...publicId, biometric_sole_purpose_verification: true, ...interaction }, "prohibited", ["interacts_with_natural_persons"]],
+    [{ ...scoring, ...publicId, biometric_remote_identification: false }, "prohibited", []],
+    [{ ...emotion, uses_biometrics: true, biometric_realtime: true, biometric_remote_identification: false }, "prohibited", []],
+    [{ ...product, ...ranking, ...interaction }, "high-risk", ["domain", "interacts_with_natural_persons"]],
+    [{ ...ranking, performs_social_scoring: true }, "insufficient_information", []],
+    [{ ...interaction, uses_biometrics: true, biometric_sole_purpose_verification: true }, "insufficient_information", []],
+    [{ ...ranking, ...emotion, uses_biometrics: true, biometric_remote_identification: true }, "prohibited", ["uses_biometrics", "domain"]],
+  ];
+  for (const [facts, risk, expected] of cases) {
+    const input = { signals: facts, role: "provider" };
+    const legacy = await quick(input);
+    const disabled = await quick({ ...input, include_related_routes: false });
+    const { related_routes, ...primary } = await inspect(facts, "provider");
+    const label = Object.keys(facts).join(", ");
+    test("routes preserve primary and default shape for " + label,
+      legacy.risk_classification === risk && !("related_routes" in legacy) &&
+      canonicalize(primary) === canonicalize(legacy) && canonicalize(disabled) === canonicalize(legacy));
+    test("routes preserve independent triggers and order for " + label,
+      canonicalize(related_routes.map((r) => r.signal)) === canonicalize(expected) &&
+      related_routes.every((r) => r.review_question.endsWith("?") && r.matched_signals.length === 1 &&
+        r.relevant_articles.length > 0 && new Set(r.relevant_articles).size === r.relevant_articles.length));
+  }
+  const combined = await inspect(signals, "provider");
+  const [employment, direct] = combined.related_routes;
+  test("routes keep the prohibited practice separate from employment and direct interaction",
+    combined.annex_iii_category === null && combined.relevant_articles.join("|") === "Art. 5|Art. 5(1)(f)" &&
+    employment.route === "high_risk" && employment.annex_iii_category.number === 4 &&
+    employment.relevant_articles.includes("Annex III(4)") && direct.route === "transparency_duty" &&
+    direct.annex_iii_category === null && direct.relevant_articles.includes("Art. 50(1)") &&
+    combined.related_routes.every((r) => r.caveat.includes("does not authorize")));
+  test("routes do not turn a text match or an explicit denial into a related signal",
+    (await quick({ description: "Recruitment chatbot", include_related_routes: true })).related_routes.length === 0 &&
+    (await quick({ description: "A chatbot generates text", signals: { ...ranking, generates_synthetic_content: false },
+      include_related_routes: true })).related_routes.length === 0);
+  test("routes require a boolean", !classifyInputSchema.safeParse({ include_related_routes: "true" }).success);
+  for (const role of ["provider", "deployer", "unknown"]) {
+    const review = await inspect({ ...scoring, ...emotion, ...product, ...ranking, ...generated, ...interaction }, role);
+    const [ban, annexI, annexIII, synthetic, chat] = review.related_routes;
+    test("routes preserve both prohibitions and differentiate transparency triggers for " + role,
+      ban.route === "prohibited" && ban.relevant_articles.includes("Art. 5(1)(f)") &&
+      synthetic.relevant_articles.includes("Art. 50(2)") && chat.relevant_articles.includes("Art. 50(1)"));
+    test("routes use known role and correct Annex or offer article lookup for " + role,
+      role === "unknown"
+        ? [annexI, annexIII].every((r) => r.next_call.name === "euaiact_get_article" && r.next_call.arguments.article === "6")
+        : annexI.next_call.arguments.high_risk_source === "annex_i" && !("annex_iii_point" in annexI.next_call.arguments) &&
+          annexIII.next_call.arguments.high_risk_source === "annex_iii" && annexIII.next_call.arguments.annex_iii_point === 4 &&
+          [annexI, annexIII].every((r) => r.next_call.arguments.role === role));
+    for (const { next_call: next, signal } of review.related_routes) {
+      const schema = next.name === "euaiact_get_article" ? articleInputSchema : obligationsInputSchema;
+      const response = structured(await callTool(next.name, schema.parse(next.arguments)));
+      test("routes suggest usable read-only calls for " + role + " / " + signal,
+        next.name === "euaiact_get_article" ? response.available && response.article.number === next.arguments.article
+          : response.role === role && response.obligations.length > 0);
+    }
+  }
+
+  // Cross-check against a full assessment with equivalent facts.
+  const profile = JSON.parse(readFileSync(new URL("./examples/assessment-minimal.json", import.meta.url), "utf8"));
+  const fact = (fact_id, value) => ({ ...profile.geography.used_in_eu, fact_id, value });
+  profile.annex_iii = { domain: fact("domain.employment", "employment"), purpose: fact("purpose.ranking", "Rank job applicants.") };
+  profile.transparency = { interacts_with_natural_persons: fact("interface.direct", true) };
+  profile.biometric_and_practices = { emotion_recognition_workplace_or_education: fact("practice.emotion", true) };
+  const assessment = structured(await callTool("euaiact_assess_system", profile));
+  const fast = await inspect(signals, "deployer");
+  test("routes agree with the full assessment for the combined recruitment example",
+    canonicalize([fast.risk_classification, ...fast.related_routes.map((r) => r.route)]) ===
+    canonicalize(assessment.legal_classification.routes.map((r) => r.route)));
+}
+
 test(
   "chatbot text → limited risk (not prohibited)",
   structured(classifyResults.chatbot).risk_classification === "limited",
@@ -2391,6 +2488,16 @@ console.log("\n🌐 HTTP HANDLER");
     const data = text.split("\n").find((line) => line.startsWith("data: "));
     return (data ? JSON.parse(data.slice(6)) : JSON.parse(text));
   };
+  const classifier = listedTools.find((tool) => tool.name === "euaiact_classify_system");
+  test("http: related routes are discoverable in both schemas",
+    classifier.inputSchema.properties.include_related_routes.type === "boolean" &&
+    classifier.outputSchema.properties.related_routes.type === "array");
+  const multi = await rpcCall("euaiact_classify_system", {
+    signals: { domain: "employment", interacts_with_natural_persons: true }, include_related_routes: true,
+  });
+  test("http: related routes survive serialization in both representations",
+    multi.result?.structuredContent?.related_routes?.[0]?.signal === "interacts_with_natural_persons" &&
+    canonicalize(JSON.parse(multi.result.content[0].text)) === canonicalize(multi.result.structuredContent));
   const validInputs = {
     euaiact_classify_system: { signals: { domain: "employment" } },
     euaiact_check_deadlines: {},
@@ -2788,6 +2895,7 @@ console.log("\nAgent input and FAQ contracts");
   test("FAQ abstention does not claim an accepted match", abstention.match_status === "no_match" && !("matched_question" in abstention) && abstention.article_references.length === 0);
   const registered = createServer()._registeredPrompts;
   const prompt = await registered["classify-my-system"].callback({ system_description: "A school timetable assistant" });
+  test("guided classification requests additional matches", prompt.messages[0].content.text.includes("include_related_routes=true"));
   test("classification prompt distinguishes sector from listed use", /never merely the sector/.test(prompt.messages[0].content.text) && /leave unknown facts out/.test(prompt.messages[0].content.text));
 }
 

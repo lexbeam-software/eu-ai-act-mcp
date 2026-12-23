@@ -36,6 +36,40 @@ gets `"other"`. Two calls to `euaiact_classify_system`, both for systems in the 
 The classifier trusts the signal: the same chatbot sent with `"domain": "employment"` comes
 back `high-risk`. Leave `domain` out when the description does not tell you which it is.
 
+## Which checks remain if we remove a feature?
+
+A recruitment assistant ranks applicants and speaks with them directly. A proposed version also infers emotions in the workplace.
+Call `euaiact_classify_system` with the facts for that version.
+
+```json
+{
+  "role": "provider",
+  "include_related_routes": true,
+  "signals": {
+    "domain": "employment",
+    "interacts_with_natural_persons": true,
+    "performs_emotion_recognition_workplace_or_school": true
+  }
+}
+```
+
+| Design | Primary result | Additional matches in `related_routes` |
+| --- | --- | --- |
+| With workplace emotion inference | `prohibited` for emotion inference, Art. 5(1)(f) | Applicant ranking under Annex III(4) and direct interaction under Art. 50(1) |
+| Without it, setting the last signal to `false` | `high-risk` for applicant ranking, Annex III(4) | Direct interaction under Art. 50(1) |
+
+Read the primary result and its exceptions first. Other matches never authorize a prohibited practice.
+Each additional match carries its own signals, articles, confidence, Annex III category where applicable,
+caveat and `review_question`. Its `next_call` contains an MCP tool name and arguments you can inspect
+before calling it. For example, the ranking match suggests requesting provider obligations for Annex III
+point 4. With an unknown role it suggests reading Article 6 instead. No suggested call runs automatically.
+
+The classifier reports one entry per additional matched rule, so two transparency triggers can have the
+same route name. It uses the existing structured checks for Art. 5, Annex I, Annex III and Art. 50.
+A text-only or unresolved primary result returns an empty list when requested. An empty list cannot
+establish that every other route is excluded. Use `euaiact_assess_system` for a full profile with evidence
+and missing facts. Omit the option for the original single-result response.
+
 ## Try a local assessment
 
 From a source checkout with Node.js 20 or later, run the following commands.
@@ -43,13 +77,19 @@ From a source checkout with Node.js 20 or later, run the following commands.
 ```bash
 npm ci
 npm run demo
+npm run demo -- --routes
 ```
 
 The demo starts the local server, sends a [synthetic recruitment profile](examples/assessment-minimal.json)
 over MCP stdio and closes the connection. Compare the classification, impact and implementation readiness
-results. The server explains which question to investigate next. After installation the demo runs offline.
+results. The second command compares the two designs above using the quick classifier. Both run offline after installation.
 
 ## What's new
+
+### 1.8.0: simultaneous classification routes
+
+The guided classification prompt now requests [additional matches](#which-checks-remain-if-we-remove-a-feature).
+Direct callers can opt in with `include_related_routes: true`.
 
 ### 1.7.6: quality management questions
 
@@ -184,7 +224,7 @@ The largest test profile for `euaiact_assess_system` uses 486 elements in 17 KiB
 
 | Tool | Description |
 |------|-------------|
-| `euaiact_classify_system` | Classify an AI system's risk level (prohibited / high-risk / limited / minimal) from structured signals that the calling agent derives from the user's description; free text alone is a keyword fallback. Returns matched signals, missing signals, and follow-up questions. |
+| `euaiact_classify_system` | Classify an AI system's risk level (prohibited / high-risk / limited / minimal) from structured signals that the calling agent derives from the user's description; free text alone is a keyword fallback. Returns matched signals, missing signals, and follow-up questions. Set `include_related_routes` to true for additional structured matches and suggested calls. |
 | `euaiact_check_deadlines` | Implementation milestones with days remaining, `next_milestone` shortcut, `only_upcoming` filter, and the enacted Digital Omnibus (Regulation (EU) 2026/1744) status. |
 | `euaiact_get_obligations` | Specific compliance obligations by role (provider/deployer) and risk level, including GPAI (Art. 51-56) and universal AI literacy (Art. 4). |
 | `euaiact_answer_question` | Keyword FAQ search (lexical matching with stopword filtering, tie handling and abstention) across 27 curated EU AI Act questions; echoes your question and names the matched entry. |
@@ -208,7 +248,7 @@ The largest test profile for `euaiact_assess_system` uses 486 elements in 17 KiB
 
 ## Prompts
 
-- `classify-my-system` - guided classification using `euaiact_classify_system` with signal inference
+- `classify-my-system` - guided classification using `euaiact_classify_system` with signal inference and additional matches
 - `compliance-checklist` - risk-level + role obligations checklist, including Annex IV for high-risk
 - `penalty-risk-assessment` - penalty calculation with SME comparative
 - `ground-citation` - retrieve an operational summary + EUR-Lex URL, then verify definitive wording in the official source before quoting

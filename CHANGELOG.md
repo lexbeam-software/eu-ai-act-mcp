@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.8.0]
+
+- Request `include_related_routes: true` in `euaiact_classify_system` to see additional structured matches in the same call. The original classification, citations and default output stay unchanged.
+- Each additional match identifies its trigger, references, caveat, review question and a suggested read-only MCP call. The guided classification prompt requests these matches.
+- Compare two synthetic recruitment designs with `npm run demo -- --routes`. The full assessment and the underlying rules are unchanged.
+
 ## [1.7.6] - 2026-12-23
 
 - Route direct English and German high-risk AI quality management questions to the existing Article 17 FAQ.

@@ -71,6 +71,13 @@ async function validate(tool, schema, input, label) {
 console.log("GATE 3: post-serialization output validation, 9 tools\n");
 
 // classify - including edge shapes (empty, all-false, exclusion, prohibited)
+await validate("euaiact_classify_system", classifyOutputSchema, {
+  role: "deployer", include_related_routes: true,
+  signals: { domain: "employment", performs_emotion_recognition_workplace_or_school: true, interacts_with_natural_persons: true },
+}, "multiple structured routes with both next-call types");
+await validate("euaiact_classify_system", classifyOutputSchema, {
+  include_related_routes: true, description: "Recruitment chatbot",
+}, "text only, empty related routes");
 await validate("euaiact_classify_system", classifyOutputSchema, { description: "AI system that screens CVs for recruitment", signals: { domain: "employment" } }, "annex-iii");
 await validate("euaiact_classify_system", classifyOutputSchema, {}, "empty input");
 await validate("euaiact_classify_system", classifyOutputSchema, { signals: { performs_social_scoring: true } }, "prohibited");
