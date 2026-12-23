@@ -2415,6 +2415,11 @@ console.log("\n🌐 HTTP HANDLER");
     euaiact_calculate_penalty: { is_sme: false, is_smc: false },
     euaiact_annex_iv_checklist: { format: "json" },
   };
+  // Zod 4 writes every repeated schema out in full unless it carries an id.
+  const assessmentInput = listedTools.find((tool) => tool.name === "euaiact_assess_system")?.inputSchema;
+  test("http: the assessment profile advertises its repeated fact schemas once",
+    !!assessmentInput?.definitions?.boolean_fact && !!assessmentInput?.definitions?.string_fact);
+  test("http: the tool list stays below 80,000 characters", listedTools.length === 10 && JSON.stringify(listedTools).length < 80_000);
   for (const [name, input] of Object.entries(validInputs)) {
     const schema = listedTools.find((tool) => tool.name === name)?.inputSchema;
     test(`http: ${name} advertises a closed root schema`, schema?.additionalProperties === false);

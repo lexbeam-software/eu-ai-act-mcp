@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
 import {
   assessSystemResponseSchema,
   systemProfileSchema,
@@ -6,8 +7,14 @@ import {
   type SystemProfile,
 } from "../decision-contract/index.js";
 import { assessSystem } from "../decision-contract/assess-system.js";
+import { booleanFactSchema, stringFactSchema } from "../decision-contract/profile.js";
 
 const ISSUES_URL = "https://github.com/lexbeam-software/eu-ai-act-mcp/issues";
+
+// A registered id makes Zod define a schema once in the advertised JSON Schema and refer to it. These two
+// facts repeat about 70 times in the profile. Registered here so the frozen contract files stay untouched.
+z.globalRegistry.add(stringFactSchema, { id: "string_fact" });
+z.globalRegistry.add(booleanFactSchema, { id: "boolean_fact" });
 
 /**
  * An unexpected exception is a defect in this server, never a finding about the
