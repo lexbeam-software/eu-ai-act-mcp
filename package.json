@@ -27,6 +27,7 @@
   ],
   "scripts": {
     "build": "tsc",
+    "demo": "npm run --silent build && node scripts/demo.mjs",
     "verify": "node scripts/verify.mjs",
     "verify:release": "node scripts/verify-release.mjs",
     "check:links": "node scripts/check-links.mjs",

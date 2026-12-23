@@ -6,7 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Run `npm run demo` in a source checkout to assess the synthetic recruitment example over local MCP stdio.
+- The front page serves a 1200 × 630 JPEG at `/og.jpg` for Open Graph and X previews.
+- The npm staging workflow checks the release commit author, committer and co-author trailers before installing dependencies.
+
 ### Changed
+
+- All ten tools explicitly declare `destructiveHint: false`. Both the HTTP suite and the installed package
+  check the read-only, destructive and open-world annotations.
 
 - Harmonised standards re-read on 21 December 2026 (`STANDARDS_REVIEWED_ON`). No new act in the Official Journal and
   no change on the Commission's standardisation and guidance pages: EN 18286:2026 remains the only harmonised

@@ -9,9 +9,8 @@ Thanks for taking the time to look at this project.
 ```bash
 git clone https://github.com/lexbeam-software/eu-ai-act-mcp.git
 cd eu-ai-act-mcp
-npm install
-npm run build
-node test.mjs
+npm ci
+npm run verify
 ```
 
 The test suite must pass before any PR is merged.
@@ -20,7 +19,7 @@ The test suite must pass before any PR is merged.
 
 1. **Regulation accuracy.** If you find a misquoted article number, a wrong deadline, or an obligation that does not match Regulation (EU) 2024/1689, please file an issue. Cite the article. Accuracy beats coverage.
 2. **Determinism.** This server has no LLM in the loop. PRs that introduce probabilistic behavior or LLM calls into the core knowledge layer will not be merged.
-3. **Test coverage.** New tools or branches need tests in `test.mjs`. The current suite is 109 tests and we want to keep that floor.
+3. **Test coverage.** New tools or branches need tests in `test.mjs`. Exercise the public MCP response for any change to a tool contract.
 
 ## Reporting bugs
 

@@ -3,6 +3,8 @@
 The release path has two canonical commands. Do not substitute an ad hoc build,
 individual test script, or the retired `build-and-test.mjs` workflow.
 
+Before staging an npm release, run `sh scripts/check-release-identity.sh` on the exact commit being released. The publisher repeats this check before uploading. Check the repository security tab for current dependency alerts and record the disposition of runtime findings alongside the release evidence.
+
 ## Canonical verification
 
 Run this for every change:
@@ -27,7 +29,7 @@ directory and then runs:
 10. package, served, and changelog version identity.
 
 The package-content gate requires compiled `dist` entry points, permits only npm's
-standard `LICENSE`, `README.md`, and `package.json` files outside `dist`, rejects
+standard `LICENSE`, `README.md`, `package.json` and the required `examples/assessment-minimal.json` outside `dist`, rejects
 unexpected compiled file types and symlinks, and rejects `.env` files or holdout
 references.
 
