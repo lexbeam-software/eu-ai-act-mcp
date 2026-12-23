@@ -49,7 +49,19 @@ The demo starts the local server, sends a [synthetic recruitment profile](exampl
 over MCP stdio and closes the connection. Compare the classification, impact and implementation readiness
 results. The server explains which question to investigate next. After installation the demo runs offline.
 
-## Harmonised standards in 1.7.3
+## What's new
+
+### 1.7.5: request limits and Zod 4
+
+A maintenance and security release of 23 December 2026. Tools, required inputs, defaults and assessment results are unchanged.
+
+- **Request limits in the npm package.** They have applied to the hosted endpoint since 10 November 2026. See
+  [Request limits](#request-limits).
+- **Zod 4** validates the inputs. The wording of validation errors changes.
+- **Tool annotations:** all ten tools explicitly declare `destructiveHint: false`.
+- **A local demo:** `npm run demo` in a source checkout ([see above](#try-a-local-assessment)).
+
+### 1.7.3: harmonised standards
 
 The first harmonised standard under the AI Act is in the server. On 14 October 2026 the Official Journal published
 the reference of **EN 18286:2026**, *Artificial intelligence - Quality management system for EU AI Act regulatory
@@ -152,6 +164,16 @@ with their advertised closed input schemas. Correct a misspelled field rather
 than retrying it silently. Omitted optional fields and documented defaults work
 as before.
 
+### Request limits
+
+| Limit | Applies to | Above the limit |
+|-------|------------|-----------------|
+| 5,000 array elements and object members in the arguments of one tool call | npm package and hosted endpoint | Tool error |
+| 128 KiB per request body | HTTP | Status 413 |
+| 100 messages per batch | HTTP | Status 400 |
+
+The largest test profile for `euaiact_assess_system` uses 486 elements in 17 KiB, so ordinary assessments stay well below.
+
 ## Tools
 
 | Tool | Description |
@@ -176,7 +198,7 @@ as before.
 | `euaiact://annex/iii` | Full Annex III high-risk AI categories (1-8) with descriptions, examples, and article references. |
 | `euaiact://annex/iv` | Full Annex IV technical-documentation items (1-9). |
 | `euaiact://omnibus` | The Digital Omnibus on AI (Regulation (EU) 2026/1744) as enacted: amended dates, deltas, and source status per item. |
-| `euaiact://standards` | Harmonised standards with an Official Journal reference (so far EN 18286:2026 for the Art. 17 quality management system, published 14 October 2026), the standardisation areas still without one, and the status of Commission guidelines and codes of practice. |
+| `euaiact://standards` | Harmonised standards with an Official Journal reference (as of 21 December 2026 only EN 18286:2026 for the Art. 17 quality management system, published 14 October 2026), the standardisation areas still without one, and the status of Commission guidelines and codes of practice. |
 
 ## Prompts
 
@@ -190,7 +212,7 @@ as before.
 Curated, structured data covering:
 
 - **8 Annex III high-risk categories** with keyword matching and examples
-- **10 prohibited AI practices**: Art. 5(1)(a)-(h), plus (ba) and (bb) applying from 2 December 2026
+- **10 prohibited AI practices**: Art. 5(1)(a)-(h), plus (ba) and (bb), in effect since 2 December 2026
 - **Art. 6(3) exception conditions** with the profiling block rule
 - **Art. 50 transparency triggers** (chatbots, deepfakes, emotion recognition, machine-readable marking)
 - **8 implementation milestones** with dynamic days-remaining calculation
@@ -203,7 +225,7 @@ Curated, structured data covering:
 - **27 FAQ entries** with article references
 - **29 article summaries** with EUR-Lex URLs to the consolidated text
 - **Harmonised standards and guidance status**: EN 18286:2026 (Art. 17) with its OJ reference, the open standardisation areas, and the status of the draft high-risk classification guidelines, the Art. 50 guidelines and the transparency code of practice
-- **Annex IV (9 documentation items)** *(new in 1.1.0)*
+- **Annex IV (9 documentation items)**
 
 Load-bearing dates, thresholds, amounts and exceptions are checked on every build by a claim matrix (`test-claims.mjs`) against a pinned, hash-verified copy of the consolidated act (`law/`), which since 1.7.3 also holds Commission Implementing Decision (EU) 2026/2274, the act that published the first harmonised standard reference. Coverage is the matrix, not a blanket claim.
 
@@ -214,8 +236,8 @@ This server tracks the current state of the EU AI Act (Regulation 2024/1689) **a
 Operative dates as amended:
 - **2 Feb 2025** - Prohibited practices (Art. 5) + AI literacy (Art. 4), in effect
 - **2 Aug 2025** - GPAI model obligations, in effect
-- **2 Aug 2026** - Art. 50 transparency, and Commission GPAI enforcement powers and fines. **Not deferred**
-- **2 Dec 2026** - The two new Art. 5 prohibitions (non-consensual intimate material, CSAM), and the Art. 111(4) deadline for synthetic-content systems already on the market to meet Art. 50(2)
+- **2 Aug 2026** - Art. 50 transparency, and Commission GPAI enforcement powers and fines, in effect. **Not deferred**
+- **2 Dec 2026** - The two new Art. 5 prohibitions (non-consensual intimate material, CSAM), in effect. The Art. 111(4) deadline for synthetic-content systems already on the market to meet Art. 50(2) ended on the same day
 - **2 Aug 2027** - Legacy GPAI models (Art. 111(3)), unchanged
 - **2 Dec 2027** - High-risk Annex III obligations. Deferred from 2 Aug 2026
 - **2 Aug 2028** - High-risk Annex I regulated products. Deferred from 2 Aug 2027
