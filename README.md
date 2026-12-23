@@ -36,7 +36,20 @@ gets `"other"`. Two calls to `euaiact_classify_system`, both for systems in the 
 The classifier trusts the signal: the same chatbot sent with `"domain": "employment"` comes
 back `high-risk`. Leave `domain` out when the description does not tell you which it is.
 
-## What's new in 1.7.3
+## Try a local assessment
+
+From a source checkout with Node.js 20 or later, run the following commands.
+
+```bash
+npm ci
+npm run demo
+```
+
+The demo starts the local server, sends a [synthetic recruitment profile](examples/assessment-minimal.json)
+over MCP stdio and closes the connection. Compare the classification, impact and implementation readiness
+results. The server explains which question to investigate next. After installation the demo runs offline.
+
+## Harmonised standards in 1.7.3
 
 The first harmonised standard under the AI Act is in the server. On 14 October 2026 the Official Journal published
 the reference of **EN 18286:2026**, *Artificial intelligence - Quality management system for EU AI Act regulatory
@@ -95,11 +108,12 @@ facts as plain text.
 ```bash
 git clone https://github.com/lexbeam-software/eu-ai-act-mcp.git
 cd eu-ai-act-mcp
-npm install
+npm ci
 npm run build
 npm start        # stdio transport
-npm run start:http  # streamable HTTP (as hosted on Railway)
 ```
+
+For Streamable HTTP, run `npm run start:http` in place of `npm start`.
 
 ## First successful calls
 
@@ -216,17 +230,13 @@ review date.
 ## Development
 
 ```bash
-npm install
-npm run build        # typescript -> dist/
-node test.mjs         # full suite incl. ten agent journeys
-node test-claims.mjs  # 154-check matrix: pinned law corpus vs served facts
-node test-schemas.mjs # post-serialization output-schema gate
-node law/fetch.mjs verify # verify all 5 pinned legal documents
-npm --prefix compiler test # deterministic compiler: 6 tests
-node evals/front-door/score.mjs evals/front-door/agent-args-1.6.0.json # the front door, measured
-npm run dev          # stdio dev server
-npm run dev:http     # HTTP dev server
+npm ci
+npm run verify   # clean build, tests, corpus, evaluation, reproducibility and package checks
+npm run dev      # stdio development server
 ```
+
+Use `npm run dev:http` for HTTP development. See [RELEASING.md](RELEASING.md) for the networked
+`npm run verify:release` rehearsal and the checks on the installed package.
 
 ## Privacy
 

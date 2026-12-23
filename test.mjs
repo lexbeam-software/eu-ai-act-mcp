@@ -2332,6 +2332,9 @@ console.log("\n🌐 HTTP HANDLER");
   }
   test("http: all 10 tools repeat their title in annotations.title",
     listedTools.length === 10 && listedTools.every((tool) => tool.title && tool.annotations?.title === tool.title));
+  test("http: all 10 tools set readOnlyHint, destructiveHint and openWorldHint explicitly",
+    listedTools.length === 10 && listedTools.every((tool) => tool.annotations?.readOnlyHint === true &&
+      tool.annotations?.destructiveHint === false && tool.annotations?.openWorldHint === false));
   const preflight = await fetch(`${real.base}/mcp`, { method: "OPTIONS", headers: {
     Origin: "https://example.test", "Access-Control-Request-Method": "POST",
     "Access-Control-Request-Headers": "content-type,mcp-protocol-version",
@@ -2556,6 +2559,25 @@ console.log("\n🌐 HTTP HANDLER");
     const llmsHead = await fetch(`${real.base}/llms.txt`, { method: "HEAD" });
     test("llms.txt: HEAD has the same length and no body",
       llmsHead.status === 200 && llmsHead.headers.get("content-length") === String(Buffer.byteLength(llmsBody)) && (await llmsHead.text()) === "");
+
+    // /og.jpg: the link preview the front page names for Open Graph and X.
+    const og = await fetch(`${real.base}/og.jpg`);
+    const ogBody = Buffer.from(await og.arrayBuffer());
+    test("og.jpg: GET answers 200 with a JPEG",
+      og.status === 200 && og.headers.get("content-type") === "image/jpeg" && ogBody[0] === 0xff && ogBody[1] === 0xd8 &&
+      og.headers.get("content-length") === String(ogBody.length));
+    test("front page: names the preview image for Open Graph and X",
+      html.includes(`<meta property="og:image" content="${site.OG_IMAGE_URL}">`) && site.OG_IMAGE_URL === "https://mcp.lexbeam.com/og.jpg" &&
+      html.includes('<meta name="twitter:card" content="summary_large_image">'));
+
+    const imageHead = await fetch(`${real.base}/og.jpg?preview=1`, { method: "HEAD" });
+    test("og.jpg: HEAD with query returns the GET metadata without a body",
+      imageHead.status === 200 && (await imageHead.arrayBuffer()).byteLength === 0 &&
+      ["content-type", "content-length", "cache-control", "x-content-type-options"].every((key) =>
+        imageHead.headers.has(key) && imageHead.headers.get(key) === og.headers.get(key)));
+    test("front page: X preview references the same image and both cards have alternate text",
+      html.includes(`<meta name="twitter:image" content="${site.OG_IMAGE_URL}">`) &&
+      /property="og:image:alt" content="[^"]+"/.test(html) && /name="twitter:image:alt" content="[^"]+"/.test(html));
 
     // Unchanged answers.
     const health = await fetch(`${real.base}/health`);

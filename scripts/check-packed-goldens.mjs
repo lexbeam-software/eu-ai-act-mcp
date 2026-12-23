@@ -88,6 +88,16 @@ try {
     throw new Error("Packed server does not expose euaiact_assess_system");
   }
 
+  if (new Set(tools.tools.map((tool) => tool.name)).size !== 10 || tools.tools.length !== 10) {
+    throw new Error("Expected ten distinct tools in the installed package");
+  }
+  for (const { name, annotations } of tools.tools) {
+    if (annotations?.readOnlyHint !== true || annotations?.destructiveHint !== false ||
+        annotations?.openWorldHint !== false) {
+      throw new Error(`${name} has missing or inconsistent read-only annotations`);
+    }
+  }
+
   for (const fixture of fixtures.cases) {
     const profile = readJson(join(FIXTURE_ROOT, fixture.profile));
     const response = await client.callTool({

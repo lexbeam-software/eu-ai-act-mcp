@@ -27,3 +27,6 @@ jobs:
 
       - name: Canonical verification
         run: npm run verify
+
+      - name: Run the local MCP example against the verified build
+        run: node scripts/demo.mjs
