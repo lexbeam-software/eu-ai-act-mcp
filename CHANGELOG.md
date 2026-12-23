@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Route direct English and German high-risk AI quality management questions to the existing Article 17 FAQ.
   Previously, some returned a classification FAQ or no match.
+- Handle very long runs of punctuation in a question in linear time. Such a question could keep the FAQ tool busy
+  for several seconds. Answers are unchanged.
 - Explain the Markdown option in the Annex IV checklist tool description.
 - Include the README updates for 1.7.5 in the npm package.
 

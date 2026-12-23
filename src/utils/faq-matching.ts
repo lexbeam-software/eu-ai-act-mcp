@@ -34,7 +34,9 @@ const directQmsForms = [
  */
 export function findFaqMatch(question: string) {
   const normalized = question.toLowerCase().normalize("NFKC").replace(/\s+/g, " ").trim();
-  const directQuestion = normalized.replace(/[?!.]+$/, "").trim();
+  // The lookbehind lets each run of punctuation be tried only once, so a long
+  // run inside the text costs linear time.
+  const directQuestion = normalized.replace(/(?<![?!.])[?!.]+$/, "").trim();
   if (directQmsForms.some((form) => form.test(directQuestion))) {
     const item = faqDatabase.find((entry) => entry.id === "faq-27-quality-management-system")!;
     return { item, confidence: "high" as const, score: 1 };

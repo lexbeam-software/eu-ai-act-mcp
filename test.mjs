@@ -2681,6 +2681,19 @@ console.log("\nAgent input and FAQ contracts");
       result.matched_question === "Is a quality management system (QMS) required, and what must it cover?" &&
       result.article_references[0] === "Art. 17");
   }
+  {
+    const { findFaqMatch } = await import("./dist/utils/faq-matching.js");
+    const direct = findFaqMatch("Do high-risk AI systems require a QMS");
+    test("trailing punctuation of any length keeps the direct FAQ answer",
+      ["?", "...", "?!.", "?".repeat(120_000)].every((end) => {
+        const result = findFaqMatch(`Do high-risk AI systems require a QMS${end}`);
+        return result?.item.id === direct?.item.id && result?.confidence === "high";
+      }));
+    // The quadratic form needed several seconds for this input.
+    const started = performance.now();
+    for (const mark of ["?", ".", "!"]) findFaqMatch(`${mark.repeat(120_000)}x`);
+    test("a long punctuation run inside a question is handled in linear time", performance.now() - started < 2_000);
+  }
   for (const question of [
     "What does Article 4 require for AI literacy?",
     "What are the AI literacy duties for deployers?",
