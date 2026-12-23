@@ -22,8 +22,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   no answer changes.
 - `@modelcontextprotocol/sdk` is required at 1.32.2 or later (was 1.30.0). The SDK ships both limits switched off
   or wide, so the server sets them itself.
-- Lockfile: patched releases of ten transitive dependencies of the SDK. One advisory stays open and is bounded by
-  the limits above: zod 3 keeps one issue per failing array element (GHSA-mrhx-c7xc-m3w5); the fix needs zod 4.
+- Updated Zod to 4.6.7, cross-spawn to 7.1.2 and Hono to 4.13.28. The request limits remain in place.
+  Zod 4 expands repeated schemas in `tools/list`. The ten tools keep their required inputs and defaults.
+- Updated the development runner tsx to 4.23.16 to use esbuild 0.28.2.
 
 ## [1.7.4] - 2026-10-20
 
