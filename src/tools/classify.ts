@@ -17,6 +17,19 @@ import {
   type ProhibitedPractice,
   type TransparencyTrigger,
 } from "../knowledge/annex-iii.js";
+import {
+  annexIIICategory,
+  biometricsRoute,
+  categoryForDomain,
+  directInteractionRoute,
+  listedUseRoute,
+  realtimeIdentificationRoute,
+  regulatedProductRoute,
+  relatedRoutes,
+  socialScoringRoute,
+  syntheticContentRoute,
+  workplaceEmotionRoute,
+} from "./signal-routes.js";
 
 const ALL_SIGNAL_KEYS: Array<keyof ClassifySignals> = [
   "domain",
@@ -124,15 +137,6 @@ function discountedTransparencyNotes(text: string, signals: ClassifySignals | un
   return notes;
 }
 
-const DOMAIN_TO_ANNEX_III: Partial<Record<string, number>> = {
-  critical_infrastructure: 2,
-  education: 3,
-  employment: 4,
-  law_enforcement: 6,
-  migration: 7,
-  justice: 8,
-};
-
 type BaseResult = Omit<ClassifyOutput, "matched_signals" | "missing_signals" | "next_questions" | "basis">;
 
 function obligationsSummaryForHighRisk(role: ClassifyInput["role"]): string {
@@ -161,6 +165,23 @@ function buildBase(partial: Partial<BaseResult> & Pick<BaseResult, "risk_classif
 
 function formatReturn(result: ClassifyOutput) {
   return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }], structuredContent: result };
+}
+
+/**
+ * Adds `related_routes` when the caller asked for it and the signals decided the result.
+ * Otherwise the result is returned as it is: a text match or an unresolved case gives no
+ * basis for saying which further routes apply.
+ */
+function withRelatedRoutes(result: ClassifyOutput, input: ClassifyInput): ClassifyOutput {
+  if (
+    !input.include_related_routes ||
+    !input.signals ||
+    result.basis !== "signals" ||
+    result.risk_classification === "insufficient_information"
+  ) {
+    return result;
+  }
+  return { ...result, related_routes: relatedRoutes(input.signals) };
 }
 
 function missingFromSignals(signals: ClassifySignals | undefined): Array<keyof ClassifySignals> {
@@ -361,10 +382,7 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
 
   // Prohibited practices (Art. 5) - highest priority
   if (s.performs_social_scoring || s.performs_social_scoring_by_public_authority) {
-    const hasStatutoryTreatmentLimb =
-      s.social_scoring_unrelated_context === true ||
-      s.social_scoring_unjustified_or_disproportionate === true;
-    if (!hasStatutoryTreatmentLimb) {
+    if (!socialScoringRoute.matches(s)) {
       const missingLimbSignals = [
         s.social_scoring_unrelated_context === undefined
           ? "social_scoring_unrelated_context"
@@ -405,7 +423,7 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
       ...buildBase({
         risk_classification: "prohibited",
         confidence: "high",
-        relevant_articles: ["Art. 5", "Art. 5(1)(c)"],
+        relevant_articles: socialScoringRoute.articles(s),
         role_determination: role,
         obligations_summary: "Prohibited: social scoring of natural persons or groups based on social behaviour or personal/personality characteristics leading to detrimental treatment (Art. 5(1)(c)). Deployment is not permitted.",
         caveat: "Automated pre-assessment based on signals. Consult legal counsel for definitive classification.",
@@ -417,13 +435,13 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
     };
   }
 
-  if (s.uses_biometrics && s.biometric_realtime && s.biometric_law_enforcement && s.biometric_publicly_accessible_space) {
+  if (realtimeIdentificationRoute.matches(s)) {
     matched.push("uses_biometrics + biometric_realtime + biometric_law_enforcement + biometric_publicly_accessible_space → Art. 5(1)(h)");
     return {
       ...buildBase({
         risk_classification: "prohibited",
         confidence: "high",
-        relevant_articles: ["Art. 5", "Art. 5(1)(h)"],
+        relevant_articles: realtimeIdentificationRoute.articles(s),
         role_determination: role,
         obligations_summary: "Prohibited: real-time remote biometric identification in publicly accessible spaces for law enforcement (Art. 5(1)(h)). Narrow statutory exceptions apply only with prior judicial/administrative authorisation.",
         caveat: "Automated pre-assessment based on signals. Narrow Art. 5(1)(h) exceptions may apply for specific serious crimes - consult legal counsel.",
@@ -435,13 +453,13 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
     };
   }
 
-  if (s.performs_emotion_recognition_workplace_or_school) {
+  if (workplaceEmotionRoute.matches(s)) {
     matched.push("performs_emotion_recognition_workplace_or_school → Art. 5(1)(f)");
     return {
       ...buildBase({
         risk_classification: "prohibited",
         confidence: "high",
-        relevant_articles: ["Art. 5", "Art. 5(1)(f)"],
+        relevant_articles: workplaceEmotionRoute.articles(s),
         role_determination: role,
         obligations_summary: "Prohibited: emotion recognition in the workplace or educational institutions (Art. 5(1)(f)). Medical or safety-purpose exceptions exist - consult legal counsel.",
         caveat: "Automated pre-assessment based on signals.",
@@ -454,7 +472,7 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
   }
 
   if (s.uses_biometrics) {
-    const hasNonBiometricAnnexDomain = !!(s.domain && DOMAIN_TO_ANNEX_III[s.domain] !== undefined);
+    const hasNonBiometricAnnexDomain = listedUseRoute.matches(s);
 
     if (s.biometric_sole_purpose_verification) {
       // A verification signal combined with identification/watchlist wording in
@@ -510,14 +528,14 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
       }
     }
 
-    if (!s.biometric_sole_purpose_verification && (s.biometric_remote_identification || s.biometric_law_enforcement || s.biometric_realtime)) {
-      const category = annexIIICategories.find((c) => c.number === 1)!;
+    if (biometricsRoute.matches(s)) {
+      const category = annexIIICategory(1);
       matched.push("uses_biometrics + biometric purpose signals → Annex III(1) Biometrics");
       return {
         ...buildBase({
           risk_classification: "high-risk",
           confidence: "medium",
-          relevant_articles: [...category.relevantArticles, "Art. 6(2)"],
+          relevant_articles: biometricsRoute.articles(s),
           role_determination: role,
           obligations_summary: obligationsSummaryForHighRisk(input.role),
           annex_iii_category: { number: category.number, name: category.name },
@@ -533,13 +551,13 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
 
   // Annex I (regulated-product safety component) → high-risk only when both Art. 6(1) conditions are met
   if (s.is_safety_component_of_regulated_product) {
-    if (s.requires_third_party_conformity_assessment === true) {
+    if (regulatedProductRoute.matches(s)) {
       matched.push("is_safety_component_of_regulated_product + requires_third_party_conformity_assessment → Art. 6(1) (Annex I)");
       return {
         ...buildBase({
           risk_classification: "high-risk",
           confidence: "high",
-          relevant_articles: ["Art. 6(1)", "Annex I"],
+          relevant_articles: regulatedProductRoute.articles(s),
           role_determination: role,
           obligations_summary: obligationsSummaryForHighRisk(input.role),
           caveat: "High-risk via Art. 6(1) requires both Annex I product coverage and required third-party conformity assessment under the applicable Union harmonisation legislation.",
@@ -551,7 +569,7 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
       };
     }
 
-    if (!s.domain || DOMAIN_TO_ANNEX_III[s.domain] === undefined) {
+    if (!listedUseRoute.matches(s)) {
       matched.push("is_safety_component_of_regulated_product → Art. 6(1) third-party conformity condition not met or unknown");
       return insufficientFromSignals({
         matched,
@@ -572,16 +590,15 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
   }
 
   // Annex III high-risk via domain
-  if (s.domain && DOMAIN_TO_ANNEX_III[s.domain] !== undefined) {
-    const categoryNumber = DOMAIN_TO_ANNEX_III[s.domain]!;
-    const category = annexIIICategories.find((c) => c.number === categoryNumber)!;
+  const category = categoryForDomain(s);
+  if (category) {
     matched.push(`domain=${s.domain} → Annex III(${category.number}) ${category.name}`);
 
     return {
       ...buildBase({
         risk_classification: "high-risk",
         confidence: "high",
-        relevant_articles: [...category.relevantArticles, "Art. 6(2)"],
+        relevant_articles: listedUseRoute.articles(s),
         role_determination: role,
         obligations_summary: obligationsSummaryForHighRisk(input.role),
         annex_iii_category: { number: category.number, name: category.name },
@@ -595,13 +612,13 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
   }
 
   // Art. 50 limited risk via signals
-  if (s.generates_synthetic_content) {
+  if (syntheticContentRoute.matches(s)) {
     matched.push("generates_synthetic_content → Art. 50(2)/50(4)");
     return {
       ...buildBase({
         risk_classification: "limited",
         confidence: "high",
-        relevant_articles: ["Art. 50", "Art. 50(2)", "Art. 50(4)"],
+        relevant_articles: syntheticContentRoute.articles(s),
         role_determination: role,
         obligations_summary: "Limited-risk transparency obligations: generated content must be marked in a machine-readable format (Art. 50(2)); deepfakes and AI-generated text on matters of public interest must be disclosed (Art. 50(4)).",
       }),
@@ -612,13 +629,13 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
     };
   }
 
-  if (s.interacts_with_natural_persons) {
+  if (directInteractionRoute.matches(s)) {
     matched.push("interacts_with_natural_persons → Art. 50(1)");
     return {
       ...buildBase({
         risk_classification: "limited",
         confidence: "high",
-        relevant_articles: ["Art. 50", "Art. 50(1)"],
+        relevant_articles: directInteractionRoute.articles(s),
         role_determination: role,
         obligations_summary: "Limited-risk transparency obligation: natural persons must be informed that they are interacting with an AI system (Art. 50(1)), unless obvious from context.",
       }),
@@ -635,7 +652,7 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
   // caveat (the pre-1.4.4 behaviour, unreachable "minimal" included).
   const providedKeys = ALL_SIGNAL_KEYS.filter((k) => s[k] !== undefined);
   const anyRiskSignalTrue = providedKeys.some((k) => s[k] === true);
-  const domainMapsToAnnexIII = s.domain !== undefined && DOMAIN_TO_ANNEX_III[s.domain] !== undefined;
+  const domainMapsToAnnexIII = listedUseRoute.matches(s);
   const completeRouteExclusions = ROUTE_DETERMINATIVE_SIGNAL_KEYS.every(
     (key) => s[key] !== undefined,
   );
@@ -861,7 +878,7 @@ export function registerClassifyTool(server: McpServer): void {
     {
       title: "Classify AI System Under EU AI Act",
       description:
-        "Classify an AI system's risk level under the EU AI Act (Regulation 2024/1689). HOW TO CALL: derive the structured `signals` from the user's description yourself and pass them together with `description`. The result is decided deterministically on the signals; free text alone is only matched against keywords and often returns insufficient_information. Set a signal only when the description supports it and leave it out otherwise; never guess, and never infer `signals.domain` from the sector a system operates in (read that field's description). missing_signals lists unprovided fields, including optional context; it is not a checklist of facts required for the reported result. Relay next_questions where present, then call again with the answers. A matched route does not establish that every other route has been ruled out. Returns risk classification, applicable Annex III category, relevant articles, provider/deployer determination, matched signals, and follow-up questions the agent should relay. Note: Art. 6(3) exceptions require documented justification and cannot be auto-applied; use euaiact_assess_art6_3_exception.",
+        "Classify an AI system's risk level under the EU AI Act (Regulation 2024/1689). HOW TO CALL: derive the structured `signals` from the user's description yourself and pass them together with `description`. The result is decided deterministically on the signals; free text alone is only matched against keywords and often returns insufficient_information. Set a signal only when the description supports it and leave it out otherwise; never guess, and never infer `signals.domain` from the sector a system operates in (read that field's description). missing_signals lists unprovided fields, including optional context; it is not a checklist of facts required for the reported result. Relay next_questions where present, then call again with the answers. A matched route does not establish that every other route has been ruled out: set include_related_routes to also get, in related_routes, the further routes the same signals match. Returns risk classification, applicable Annex III category, relevant articles, provider/deployer determination, matched signals, and follow-up questions the agent should relay. Note: Art. 6(3) exceptions require documented justification and cannot be auto-applied; use euaiact_assess_art6_3_exception.",
       annotations: {
         title: "Classify AI System Under EU AI Act",
         readOnlyHint: true,
@@ -873,9 +890,8 @@ export function registerClassifyTool(server: McpServer): void {
       outputSchema: classifyOutputSchema,
     },
     async (input: ClassifyInput): Promise<any> => {
-      const signalsResult = classifyFromSignals(input);
-      if (signalsResult) return formatReturn(signalsResult);
-      return formatReturn(classifyFromText(input));
+      const result = classifyFromSignals(input) ?? classifyFromText(input);
+      return formatReturn(withRelatedRoutes(result, input));
     },
   );
 }

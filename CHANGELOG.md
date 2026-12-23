@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `euaiact_classify_system` names more than the most severe route. With `include_related_routes: true` it returns
+  `related_routes`: every further prohibited practice, high-risk ground and Art. 50 duty that the signals match, each
+  with the deciding signal, its articles, the Annex III category and a note on its conditions. A system that ranks
+  applicants, chats with them and infers emotions at work now gets Annex III(4) and Art. 50(1) beside the
+  Art. 5(1)(f) prohibition.
+- Beside a prohibition, every further route states that meeting its requirements does not make the practice lawful.
+- The array rests on `signals` only. It is left out when the signals did not decide the result or the result is
+  `insufficient_information`. An empty array means that the signals establish no further route, not that no
+  other duty applies.
+
+### Changed
+
+- The tool list grows by 1.6 KB to 71.5 KB: one optional input, one optional output field and half a sentence in the
+  tool description.
+
+### Unchanged
+
+- Without the option every answer of the classifier is the same, byte for byte. With it, only the array is added.
+  Results of `euaiact_assess_system` do not change.
+
 ## [1.7.6] - 2026-12-23
 
 - Route direct English and German high-risk AI quality management questions to the existing Article 17 FAQ.

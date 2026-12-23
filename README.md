@@ -36,6 +36,56 @@ gets `"other"`. Two calls to `euaiact_classify_system`, both for systems in the 
 The classifier trusts the signal: the same chatbot sent with `"domain": "employment"` comes
 back `high-risk`. Leave `domain` out when the description does not tell you which it is.
 
+## More than one route
+
+A system can fall under several rules at once. `euaiact_classify_system` reports the most severe one. Set
+`include_related_routes` to also get the further routes the same signals match, in `related_routes`:
+
+```json
+{
+  "description": "A hiring assistant ranks applicants, interviews them by chat and infers their emotions during the interview.",
+  "signals": {
+    "domain": "employment",
+    "interacts_with_natural_persons": true,
+    "performs_emotion_recognition_workplace_or_school": true
+  },
+  "role": "provider",
+  "include_related_routes": true
+}
+```
+
+The result stays `prohibited` (Art. 5(1)(f)). The array adds the high-risk use and the transparency duty:
+
+```json
+"related_routes": [
+  {
+    "route": "high_risk",
+    "signal": "domain",
+    "relevant_articles": ["Annex III(4)", "Art. 6(2)", "Art. 26(7)", "Art. 27"],
+    "annex_iii_category": {
+      "number": 4,
+      "name": "Employment, workers management, and access to self-employment"
+    },
+    "note": "High-risk under Annex III(4), because signals.domain states that the system performs a use listed there. The Art. 6(3) exception is not assessed here; use euaiact_assess_art6_3_exception. This does not lift the Art. 5 prohibition: meeting the requirements of this route does not make the prohibited practice lawful."
+  },
+  {
+    "route": "transparency_duty",
+    "signal": "interacts_with_natural_persons",
+    "relevant_articles": ["Art. 50", "Art. 50(1)"],
+    "annex_iii_category": null,
+    "note": "Providers ensure that people are informed that they are interacting with an AI system, unless this is obvious or a statutory exception applies (Art. 50(1)). This does not lift the Art. 5 prohibition: meeting the requirements of this route does not make the prohibited practice lawful."
+  }
+]
+```
+
+- Only `signals` count, not the description. The array is left out when the signals did not decide the result or
+  the result is `insufficient_information`.
+- An empty array means that the signals establish no further route. It does not rule out other duties: the
+  `essential_services` and `biometrics` areas on their own, biometrics without a stated use, Art. 50(3),
+  general-purpose AI models and prohibited practices without a signal are not decided here. Use
+  `euaiact_assess_system` for those.
+- Without the option the answer is the same as before.
+
 ## Try a local assessment
 
 From a source checkout with Node.js 20 or later, run the following commands.
@@ -184,7 +234,7 @@ The largest test profile for `euaiact_assess_system` uses 486 elements in 17 KiB
 
 | Tool | Description |
 |------|-------------|
-| `euaiact_classify_system` | Classify an AI system's risk level (prohibited / high-risk / limited / minimal) from structured signals that the calling agent derives from the user's description; free text alone is a keyword fallback. Returns matched signals, missing signals, and follow-up questions. |
+| `euaiact_classify_system` | Classify an AI system's risk level (prohibited / high-risk / limited / minimal) from structured signals that the calling agent derives from the user's description; free text alone is a keyword fallback. Returns matched signals, missing signals, and follow-up questions; with `include_related_routes` also the further routes the signals match. |
 | `euaiact_check_deadlines` | Implementation milestones with days remaining, `next_milestone` shortcut, `only_upcoming` filter, and the enacted Digital Omnibus (Regulation (EU) 2026/1744) status. |
 | `euaiact_get_obligations` | Specific compliance obligations by role (provider/deployer) and risk level, including GPAI (Art. 51-56) and universal AI literacy (Art. 4). |
 | `euaiact_answer_question` | Keyword FAQ search (lexical matching with stopword filtering, tie handling and abstention) across 27 curated EU AI Act questions; echoes your question and names the matched entry. |

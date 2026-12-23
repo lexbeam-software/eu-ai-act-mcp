@@ -3123,6 +3123,204 @@ console.log("\n📡 HARMONISED STANDARDS CHECK");
     workflow.includes("cat standards-report.md") && workflow.includes("gh issue comment") && !workflow.includes("secrets."));
 }
 
+// ─── RELATED ROUTES ─────────────────────────────────────────────────────────
+// The classifier reports the most severe route. With include_related_routes it also names
+// the further routes the signals match. Every call goes through an MCP client, so input
+// and output pass the advertised schemas.
+console.log("\n🧭 RELATED ROUTES");
+{
+  const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
+  const client = new Client({ name: "related-routes", version: "1.0" });
+  const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+  await Promise.all([createServer().connect(serverSide), client.connect(clientSide)]);
+  const { tools } = await client.listTools();
+  const call = (name, args) => client.callTool({ name, arguments: args });
+  const classify = (args) => call("euaiact_classify_system", args);
+  const on = (...keys) => Object.fromEntries(keys.map((key) => [key, true]));
+
+  const tool = tools.find(({ name }) => name === "euaiact_classify_system");
+  test("related routes: the option and the output field are advertised and optional",
+    tool.inputSchema.properties.include_related_routes?.type === "boolean" &&
+    !("default" in (tool.inputSchema.properties.include_related_routes ?? {})) &&
+    !(tool.inputSchema.required ?? []).includes("include_related_routes") &&
+    tool.outputSchema.properties.related_routes?.type === "array" &&
+    !tool.outputSchema.required.includes("related_routes"));
+
+  // Expected routes are written out by hand from the statute, not read from the server.
+  const emotion = on("performs_emotion_recognition_workplace_or_school");
+  const scoring = on("performs_social_scoring", "social_scoring_unrelated_context");
+  const live = on("uses_biometrics", "biometric_realtime", "biometric_law_enforcement", "biometric_publicly_accessible_space");
+  const remote = on("uses_biometrics", "biometric_remote_identification");
+  const verification = on("uses_biometrics", "biometric_sole_purpose_verification");
+  const product = on("is_safety_component_of_regulated_product", "requires_third_party_conformity_assessment");
+  const synthetic = on("generates_synthetic_content");
+  const interaction = on("interacts_with_natural_persons");
+  const EMOTION = "prohibited performs_emotion_recognition_workplace_or_school Art. 5, Art. 5(1)(f)";
+  const LIVE = "prohibited biometric_publicly_accessible_space Art. 5, Art. 5(1)(h)";
+  const REMOTE = "high_risk biometric_remote_identification Annex III(1), Art. 6(2), Art. 26(10) [1]";
+  const PRODUCT = "high_risk is_safety_component_of_regulated_product Art. 6(1), Annex I";
+  const SYNTHETIC = "transparency_duty generates_synthetic_content Art. 50, Art. 50(2), Art. 50(4)";
+  const INTERACTION = "transparency_duty interacts_with_natural_persons Art. 50, Art. 50(1)";
+  const LISTED_USE = {
+    critical_infrastructure: "high_risk domain Annex III(2), Art. 6(2) [2]",
+    education: "high_risk domain Annex III(3), Art. 6(2) [3]",
+    employment: "high_risk domain Annex III(4), Art. 6(2), Art. 26(7), Art. 27 [4]",
+    law_enforcement: "high_risk domain Annex III(6), Art. 6(2) [6]",
+    migration: "high_risk domain Annex III(7), Art. 6(2) [7]",
+    justice: "high_risk domain Annex III(8), Art. 6(2) [8]",
+  };
+  const denied = Object.fromEntries(Object.keys(tool.inputSchema.properties.signals.properties)
+    .filter((key) => key !== "domain").map((key) => [key, false]));
+  const cases = [
+    ["ranks applicants, talks to them, infers emotions at work", { domain: "employment", ...interaction, ...emotion }, "prohibited", [LISTED_USE.employment, INTERACTION]],
+    ...Object.entries(LISTED_USE).map(([domain, route]) => [`listed use ${domain} beside a prohibition`, { domain, ...emotion }, "prohibited", [route]]),
+    ...["biometrics", "essential_services", "health", "gpai", "product_safety", "other"].map((domain) =>
+      [`domain ${domain} alone adds no route`, { domain, ...emotion }, "prohibited", []]),
+    ["three prohibitions", { ...scoring, ...live, ...emotion }, "prohibited", [LIVE, EMOTION]],
+    ["legacy scoring signal and a second prohibition", { ...on("performs_social_scoring_by_public_authority", "social_scoring_unjustified_or_disproportionate"), ...emotion }, "prohibited", [EMOTION]],
+    ["live identification is not listed when remote identification is denied", { ...scoring, ...live, biometric_remote_identification: false }, "prohibited", []],
+    ["live identification is not listed for sole-purpose verification", { ...scoring, ...live, ...verification }, "prohibited", []],
+    ["Annex III(1) is not repeated beside Art. 5(1)(h)", { ...live, ...remote }, "prohibited", []],
+    ["a listed use beside Art. 5(1)(h)", { ...live, domain: "law_enforcement" }, "prohibited", [LISTED_USE.law_enforcement]],
+    ["remote identification beside another prohibition", { ...remote, ...emotion }, "prohibited", [REMOTE]],
+    ["real-time biometrics without a named use", { ...on("uses_biometrics", "biometric_realtime"), ...emotion }, "prohibited", []],
+    ["biometrics for law enforcement without a named use", { ...on("uses_biometrics", "biometric_law_enforcement"), ...emotion }, "prohibited", []],
+    ["verification-only biometrics stay excluded", { ...verification, ...emotion }, "prohibited", []],
+    ["the verification exclusion wins over a contradictory identification signal", { ...verification, ...remote, ...emotion }, "prohibited", []],
+    ["verification-only biometrics in a listed use", { ...verification, domain: "employment", ...interaction }, "high-risk", [INTERACTION]],
+    ["regulated product beside a prohibition", { ...product, ...emotion }, "prohibited", [PRODUCT]],
+    ["regulated product without the conformity fact", { ...on("is_safety_component_of_regulated_product"), ...emotion }, "prohibited", []],
+    ["regulated product without third-party assessment", { ...product, requires_third_party_conformity_assessment: false, domain: "employment", ...synthetic }, "high-risk", [SYNTHETIC]],
+    ["three high-risk grounds and two duties", { ...remote, ...product, domain: "law_enforcement", ...synthetic, ...interaction }, "high-risk", [PRODUCT, LISTED_USE.law_enforcement, SYNTHETIC, INTERACTION]],
+    ["both Art. 50 duties", { ...synthetic, ...interaction }, "limited", [INTERACTION]],
+    ["one route only", { domain: "employment" }, "high-risk", []],
+    ["denied signals add nothing", { ...denied, domain: "employment", ...emotion }, "prohibited", [LISTED_USE.employment]],
+    ["context signals add nothing", { ...on("affects_fundamental_rights", "targets_children_or_vulnerable"), ...emotion }, "prohibited", []],
+    ["everything denied", { ...denied, domain: "other" }, "minimal", []],
+  ];
+  const seen = [];
+  const shown = ({ route, signal, relevant_articles, annex_iii_category }) =>
+    `${route} ${signal} ${relevant_articles.join(", ")}${annex_iii_category ? ` [${annex_iii_category.number}]` : ""}`;
+  for (const [label, signals, risk, expected] of cases) {
+    const answer = (await classify({ signals, include_related_routes: true })).structuredContent;
+    const routes = answer?.related_routes;
+    seen.push(...(routes ?? []).map((route) => ({ risk, ...route })));
+    const actual = routes?.map(shown);
+    const ok = answer?.risk_classification === risk && canonicalize(actual ?? null) === canonicalize(expected);
+    if (!ok) console.log(`     got ${answer?.risk_classification}: ${JSON.stringify(actual)}`);
+    test(`related routes: ${label}`, ok);
+  }
+
+  // Left out, not empty, where the signals did not decide the result.
+  for (const [label, args] of [
+    ["incomplete social scoring facts", { signals: { ...on("performs_social_scoring"), ...emotion, domain: "employment" } }],
+    ["the verification exclusion", { signals: { ...verification, ...interaction } }],
+    ["an open biometric purpose", { signals: { ...on("uses_biometrics"), ...interaction } }],
+    ["an open Art. 6(1) condition", { signals: { ...on("is_safety_component_of_regulated_product"), ...interaction } }],
+    ["a text match beside signals", { description: "credit scoring of loan applicants", signals: { domain: "essential_services" } }],
+    ["a text match without signals", { description: "customer service chatbot" }],
+    ["no input", {}],
+  ]) {
+    const plain = await classify(args);
+    const asked = await classify({ ...args, include_related_routes: true });
+    test(`related routes: left out for ${label}`, !asked.isError && JSON.stringify(asked) === JSON.stringify(plain));
+  }
+
+  const withText = async (description, signals) =>
+    (await classify({ description, signals, include_related_routes: true })).structuredContent?.related_routes;
+  test("related routes: free text adds no route",
+    canonicalize(await withText("A recruitment chatbot that ranks job applicants", emotion) ?? null) === "[]");
+  const travel = await withText("Verification of travel documents at the border", { domain: "migration", ...emotion });
+  test("related routes: Annex III(7) names the travel document exclusion", /point \(d\) excludes the verification of travel documents/.test(travel?.[0]?.note));
+
+  const besideProhibition = seen.filter(({ risk, route }) => risk === "prohibited" && route !== "prohibited");
+  test("related routes: beside a prohibition every note says that the route does not make the practice lawful",
+    besideProhibition.length >= 10 && besideProhibition.every(({ note }) =>
+      note.includes("does not lift the Art. 5 prohibition") && note.includes("does not make the prohibited practice lawful")));
+  test("related routes: only a prohibited route cites Art. 5",
+    seen.length > 0 && seen.every(({ route, relevant_articles }) =>
+      (route === "prohibited") === relevant_articles.some((article) => /^Art\. 5(\(|$)/.test(article))));
+  test("related routes: every Annex III route points to the separate Art. 6(3) assessment",
+    seen.some(({ annex_iii_category }) => annex_iii_category) &&
+    seen.every(({ annex_iii_category, note }) => !annex_iii_category || note.includes("euaiact_assess_art6_3_exception")));
+
+  // Every single signal, pair and triple: without the option the answers are those of 1.7.6,
+  // byte for byte, and with it nothing but the new array differs.
+  const { domain: domainField, ...flags } = tool.inputSchema.properties.signals.properties;
+  const atoms = [...domainField.enum.map((value) => ["domain", value]), ...Object.keys(flags).map((key) => [key, true])];
+  const combinations = [];
+  for (let i = 0; i < atoms.length; i++) {
+    for (let j = i; j < atoms.length; j++) {
+      for (let k = j; k < atoms.length; k++) {
+        const chosen = [...new Set([i, j, k])];
+        if (j === k && i !== j) continue;
+        if (new Set(chosen.map((index) => atoms[index][0])).size === chosen.length) combinations.push(Object.fromEntries(chosen.map((index) => atoms[index])));
+      }
+    }
+  }
+  const COMBINATIONS = 2681;
+  // Recorded with the 1.7.6 build (1acceea). It changes only when a default answer changes.
+  const DEFAULT_DIGEST = "275210bb3d4b69ee8202b8db1c42f00401ad44d95981f32ecd41ec7cd484c615";
+  const defaults = createHash("sha256");
+  let onlyTheArrayDiffers = true;
+  for (const signals of combinations) {
+    const plain = await classify({ signals, role: "provider" });
+    defaults.update(JSON.stringify(plain));
+    const { related_routes, ...rest } = (await classify({ signals, role: "provider", include_related_routes: true })).structuredContent ?? {};
+    const decided = plain.structuredContent.basis === "signals" && plain.structuredContent.risk_classification !== "insufficient_information";
+    if (JSON.stringify(rest) !== JSON.stringify(plain.structuredContent) || Array.isArray(related_routes) !== decided) onlyTheArrayDiffers = false;
+  }
+  const digest = defaults.digest("hex");
+  if (digest !== DEFAULT_DIGEST) console.log(`     ${combinations.length} combinations, digest ${digest}`);
+  test("related routes: default answers equal 1.7.6 for every signal, pair and triple", combinations.length === COMBINATIONS && digest === DEFAULT_DIGEST);
+  test("related routes: the option changes nothing but the new array", onlyTheArrayDiffers);
+
+  // The full assessment decides from the same facts and must name the same routes.
+  const fact = (fact_id, value) => ({ fact_id, value, origin: "explicit_structured_input", verification: "caller_asserted", evidence_reference_ids: [] });
+  const purpose = "Supports its users with a defined task.";
+  const profileFor = (signals) => {
+    const group = (fields) => Object.fromEntries(Object.entries(fields)
+      .filter(([signal]) => signals[signal] !== undefined).map(([signal, field]) => [field, fact(`fact.${signal.replaceAll("_", ".")}`, signals[signal])]));
+    return {
+      profile_version: "1.0",
+      identity: { system_name: fact("system.name", "Synthetic product") },
+      intended_use: { intended_purpose: fact("intended.purpose", purpose), reasonably_foreseeable_uses: [] },
+      role_facts: { roles: [fact("role.provider", "provider")] },
+      geography: { jurisdictions: [fact("jurisdiction.de", "Germany")], used_in_eu: fact("geo.eu", true), affected_person_groups: [] },
+      ...(signals.domain && { annex_iii: { domain: fact("domain", signals.domain), purpose: fact("domain.purpose", purpose) } }),
+      annex_i: { annex_i_legislation: [], ...group({ is_safety_component_of_regulated_product: "product_or_safety_component", requires_third_party_conformity_assessment: "third_party_conformity_assessment_required" }) },
+      biometric_and_practices: group({
+        uses_biometrics: "uses_biometrics", biometric_remote_identification: "remote_biometric_identification", biometric_realtime: "realtime_operation",
+        biometric_law_enforcement: "law_enforcement_use", biometric_publicly_accessible_space: "publicly_accessible_space",
+        performs_emotion_recognition_workplace_or_school: "emotion_recognition_workplace_or_education",
+        performs_social_scoring: "social_scoring", social_scoring_unrelated_context: "social_scoring_unrelated_context",
+      }),
+      transparency: group({ interacts_with_natural_persons: "interacts_with_natural_persons", generates_synthetic_content: "generates_or_manipulates_synthetic_content" }),
+    };
+  };
+  const blocks = [scoring, { ...live, ...remote }, emotion, remote, product, { domain: "employment" }, synthetic, interaction];
+  const ROUTE_NAMES = { prohibited: "prohibited", "high-risk": "high_risk", limited: "transparency_duty" };
+  const differences = [];
+  let compared = 0;
+  for (let mask = 1; mask < 2 ** blocks.length; mask++) {
+    const signals = Object.assign({}, ...blocks.filter((_, index) => mask & (1 << index)));
+    const quick = (await classify({ signals, role: "provider", include_related_routes: true })).structuredContent ?? {};
+    const legal = (await call("euaiact_assess_system", profileFor(signals))).structuredContent.legal_classification;
+    const named = [...new Set([ROUTE_NAMES[quick.risk_classification], ...(quick.related_routes ?? []).map(({ route }) => route)])];
+    // Its high-risk probe receives the Art. 5(1)(h) signals too and then stops at the
+    // prohibition, so beside Art. 5(1)(h) the assessment names no high-risk route.
+    const expected = signals.biometric_publicly_accessible_space ? named.filter((route) => route !== "high_risk") : named;
+    compared++;
+    if (legal.status !== "determined" || legal.routes.map(({ route }) => route).join() !== expected.join()) {
+      differences.push(`${Object.keys(signals).join("+")}: ${named} | ${legal.routes.map(({ route }) => route)}`);
+    }
+  }
+  if (differences.length > 0) console.log(`     ${differences.slice(0, 5).join("\n     ")}`);
+  test("related routes: all 255 combinations of eight complete fact sets agree with the full assessment", compared === 255 && differences.length === 0);
+  await client.close();
+}
+
 // ─── SUMMARY ────────────────────────────────────────────────────────────────
 console.log(`\n${"=".repeat(50)}`);
 console.log(`RESULTS: ${pass} passed, ${fail} failed out of ${pass + fail} tests`);

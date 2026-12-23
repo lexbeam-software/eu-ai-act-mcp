@@ -137,6 +137,10 @@ export const classifyInputSchema = z.object({
     .describe("Specific context where the system is deployed"),
   role: z.enum(["provider", "deployer", "unknown"]).optional().default("unknown"),
   signals: classifySignalsSchema,
+  include_related_routes: z
+    .boolean()
+    .optional()
+    .describe("Set true to also get related_routes: the further routes the signals match besides the most severe one"),
 }).strict();
 
 export const annexIIICategoryRefSchema = z
@@ -145,6 +149,17 @@ export const annexIIICategoryRefSchema = z
     name: z.string(),
   })
   .nullable();
+
+/** A route the signals match besides the one `risk_classification` reports. */
+export const relatedRouteSchema = z.object({
+  route: z
+    .enum(["prohibited", "high_risk", "transparency_duty"])
+    .describe("Route name as in euaiact_assess_system"),
+  signal: z.string().describe("The field in `signals` that names the use"),
+  relevant_articles: z.array(z.string()),
+  annex_iii_category: annexIIICategoryRefSchema,
+  note: z.string().describe("Conditions and limits of this route. Relay it with the route."),
+});
 
 export const classifyOutputSchema = z.object({
   risk_classification: z.enum(["prohibited", "high-risk", "limited", "minimal", "insufficient_information"]),
@@ -162,9 +177,19 @@ export const classifyOutputSchema = z.object({
   next_questions: z.array(z.string()).describe("Suggested user questions for unresolved facts. May be empty when a route matches even though other signals were not supplied."),
   /** Basis of the classification: "signals" (rule-based) or "text" (keyword match) or "default". */
   basis: z.enum(["signals", "text", "default"]),
-  /** Optional deep-dive link on lexbeam.com for this classification. */
+  /** Only on request, and only when the signals decided the result. */
+  related_routes: z
+    .array(relatedRouteSchema)
+    .optional()
+    .describe(
+      "Present only with include_related_routes: the further routes the signals match besides risk_classification, most severe first. " +
+      "Free text is not read for it. Left out when basis is not `signals` or the result is insufficient_information. " +
+      "Empty means that the signals establish no further route, not that no other duty applies: domain `essential_services` or `biometrics` alone, " +
+      "biometrics without a stated use, Art. 50(3), GPAI models and Art. 5 practices without a signal are not decided here; use euaiact_assess_system.",
+    ),
 });
 
 export type ClassifyInput = z.infer<typeof classifyInputSchema>;
 export type ClassifyOutput = z.infer<typeof classifyOutputSchema>;
+export type RelatedRoute = z.infer<typeof relatedRouteSchema>;
 export type ClassifySignals = NonNullable<z.infer<typeof classifySignalsSchema>>;

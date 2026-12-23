@@ -90,6 +90,19 @@ await validate("euaiact_classify_system", classifyOutputSchema, {
   },
 }, "minimal (all-false)");
 
+// classify with related routes - the array survives the round trip, filled and empty
+await validate("euaiact_classify_system", classifyOutputSchema, { include_related_routes: true, signals: { domain: "employment", interacts_with_natural_persons: true, performs_emotion_recognition_workplace_or_school: true } }, "related routes, prohibited");
+await validate("euaiact_classify_system", classifyOutputSchema, { include_related_routes: true, signals: { uses_biometrics: true, biometric_remote_identification: true, is_safety_component_of_regulated_product: true, requires_third_party_conformity_assessment: true, generates_synthetic_content: true } }, "related routes, high-risk");
+await validate("euaiact_classify_system", classifyOutputSchema, { include_related_routes: true, signals: { domain: "employment" } }, "related routes, empty");
+await validate("euaiact_classify_system", classifyOutputSchema, { include_related_routes: true, description: "customer service chatbot" }, "related routes, left out");
+{
+  const { related_routes: field } = classifyOutputSchema.shape;
+  const route = { route: "high_risk", signal: "domain", relevant_articles: ["Annex III(4)"], annex_iii_category: { number: 4, name: "Employment" }, note: "x" };
+  check("related_routes accepts a complete route and rejects an unknown route name or a missing note",
+    !!field && field.safeParse([route]).success && !field.safeParse([{ ...route, route: "minimal" }]).success &&
+    !field.safeParse([{ ...route, note: undefined }]).success);
+}
+
 // deadlines - default, filtered, pending pack
 await validate("euaiact_check_deadlines", deadlinesOutputSchema, {}, "default");
 await validate("euaiact_check_deadlines", deadlinesOutputSchema, { only_upcoming: true }, "only_upcoming");
