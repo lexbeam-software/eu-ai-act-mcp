@@ -350,6 +350,68 @@ function verificationExclusionResult(params: {
   };
 }
 
+/** Sector labels and informational uses do not establish an eligibility or pricing decision. */
+function hasServicePurpose(hit: TextHit<HighRiskCategory>, text: string): boolean {
+  return hit.result.matches.some(({ keyword }) => {
+    if (/^(?:life|health|life and health) insurance$/i.test(keyword)) {
+      return /\b(?:pric(?:e|ing)|premiums?|underwriting|risk assessment)\b/i.test(text);
+    }
+    if (/^emergency call$/i.test(keyword)) {
+      return /\b(?:classif\w+|prioriti[sz]\w*|dispatch\w*|triage)\b/i.test(text);
+    }
+    if (/assistance|benefit|healthcare access/i.test(keyword)) {
+      return !/\b(?:without (?:assessing|determining) eligibility|no eligibility decision)\b/i.test(text) &&
+        /\b(?:eligibility|qualify|grant|revoke|entitlement)\b/i.test(text);
+    }
+    return true;
+  });
+}
+
+/**
+ * An essential-services sector label cannot decide the use. Check the actual purpose
+ * before a transparency signal can short-circuit the text classifier. Keep the text
+ * basis and its confidence, including the existing fraud-only exclusion.
+ */
+function essentialServiceAssessment(input: ClassifyInput, s: ClassifySignals): ClassifyOutput | null {
+  const claimed = s.domain === "essential_services";
+  const interaction = s.interacts_with_natural_persons === true;
+  const synthetic = s.generates_synthetic_content === true;
+  if (!claimed && (s.domain !== undefined || !(interaction || synthetic))) return null;
+
+  const text = [input.description, input.use_case].filter(Boolean).join(" ");
+  if (!claimed && !text) return null;
+  const result = classifyFromText(input, { checkServicePurpose: true });
+  if (result.risk_classification === "prohibited") return result;
+  const category = result.annex_iii_category?.number;
+  if (category !== undefined && category !== 5) return claimed ? result : null;
+
+  if (category !== 5) {
+    if (!claimed || isFinancialFraudDetectionOnly(text)) return null;
+    return insufficientFromSignals({
+      matched: ["domain=essential_services"], missing: result.missing_signals,
+      role: roleOrUncertain(input.role), relevantArticles: ["Annex III(5)", "Art. 6(2)"],
+      obligationsSummary: "Confirm the specific essential-service use before determining the risk level.",
+      caveat: "A sector or a direct interaction alone does not establish a listed use.",
+      nextQuestions: ["Does the system decide public-benefit eligibility, assess personal creditworthiness, assess or price life or health insurance risk, or classify or prioritise emergency calls or care? Is it used only to detect financial fraud?"],
+    });
+  }
+  const additional = [
+    ...(synthetic ? ["Art. 50(2)", "Art. 50(4)"] : []),
+    ...(interaction ? ["Art. 50(1)"] : []),
+  ];
+  if (!additional.length) return result;
+  return {
+    ...result,
+    relevant_articles: [...new Set([...result.relevant_articles, "Art. 50", ...additional])],
+    matched_signals: [
+      ...result.matched_signals,
+      ...(synthetic ? ["generates_synthetic_content → Art. 50(2)/50(4)"] : []),
+      ...(interaction ? ["interacts_with_natural_persons → Art. 50(1)"] : []),
+    ],
+    obligations_summary: result.obligations_summary + " Also check the indicated Art. 50 transparency duties.",
+  };
+}
+
 function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
   const s = input.signals;
   if (!s) return null;
@@ -594,6 +656,9 @@ function classifyFromSignals(input: ClassifyInput): ClassifyOutput | null {
     };
   }
 
+  const essential = essentialServiceAssessment(input, s);
+  if (essential) return essential;
+
   // Art. 50 limited risk via signals
   if (s.generates_synthetic_content) {
     matched.push("generates_synthetic_content → Art. 50(2)/50(4)");
@@ -719,7 +784,7 @@ function confidenceFor(result: KeywordMatchResult): ClassifyOutput["confidence"]
   return "low";
 }
 
-function classifyFromText(input: ClassifyInput): ClassifyOutput {
+function classifyFromText(input: ClassifyInput, options: { checkServicePurpose?: boolean } = {}): ClassifyOutput {
   const role = roleOrUncertain(input.role);
   const combined = `${input.description ?? ""} ${input.use_case ?? ""}`.trim();
   const missing = missingFromSignals(input.signals).map(String);
@@ -782,6 +847,8 @@ function classifyFromText(input: ClassifyInput): ClassifyOutput {
     annexHit &&
     (
       (annexHit.item.number === 1 && isSolePurposeBiometricVerification(combined)) ||
+      (annexHit.item.number === 5 && options.checkServicePurpose &&
+        !hasServicePurpose(annexHit, combined)) ||
       (annexHit.item.number === 5 &&
         annexHit.result.matches.every((match) => /credit|loan/i.test(match.keyword)) &&
         isFinancialFraudDetectionOnly(combined)) ||
@@ -861,7 +928,7 @@ export function registerClassifyTool(server: McpServer): void {
     {
       title: "Classify AI System Under EU AI Act",
       description:
-        "Classify an AI system's risk level under the EU AI Act (Regulation 2024/1689). HOW TO CALL: derive the structured `signals` from the user's description yourself and pass them together with `description`. The result is decided deterministically on the signals; free text alone is only matched against keywords and often returns insufficient_information. Set a signal only when the description supports it and leave it out otherwise; never guess, and never infer `signals.domain` from the sector a system operates in (read that field's description). missing_signals lists unprovided fields, including optional context; it is not a checklist of facts required for the reported result. Relay next_questions where present, then call again with the answers. A matched route does not establish that every other route has been ruled out. Returns risk classification, applicable Annex III category, relevant articles, provider/deployer determination, matched signals, and follow-up questions the agent should relay. Note: Art. 6(3) exceptions require documented justification and cannot be auto-applied; use euaiact_assess_art6_3_exception.",
+        "Classify an AI system's risk level under the EU AI Act (Regulation 2024/1689). HOW TO CALL: derive the structured `signals` from the user's description yourself and pass them together with `description`. Structured signals take priority. For essential services include the actual use and any fraud-only purpose in description so the listed use can be checked before transparency duties; free text alone is only matched against keywords and often returns insufficient_information. Set a signal only when the description supports it and leave it out otherwise; never guess, and never infer `signals.domain` from the sector a system operates in (read that field's description). missing_signals lists unprovided fields, including optional context; it is not a checklist of facts required for the reported result. Relay next_questions where present, then call again with the answers. A matched route does not establish that every other route has been ruled out. Returns risk classification, applicable Annex III category, relevant articles, provider/deployer determination, matched signals, and follow-up questions the agent should relay. Note: Art. 6(3) exceptions require documented justification and cannot be auto-applied; use euaiact_assess_art6_3_exception.",
       annotations: {
         title: "Classify AI System Under EU AI Act",
         readOnlyHint: true,

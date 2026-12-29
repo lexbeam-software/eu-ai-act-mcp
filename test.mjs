@@ -290,6 +290,37 @@ test(
   structured(classifyResults.creditScoring).risk_classification === "high-risk" &&
     structured(classifyResults.creditScoring).annex_iii_category?.number === 5,
 );
+// A second duty must not hide an already supported use.
+{
+  const assess = async (description, extra) => structured(await callTool("euaiact_classify_system", {
+    description, signals: { domain: "essential_services", ...extra },
+  }));
+  const info = structured(await callTool("euaiact_classify_system", {
+    description: "Answer general questions about public assistance programs without assessing eligibility",
+    signals: { interacts_with_natural_persons: true },
+  }));
+  test("informational benefits chatbot stays a transparency case", info.risk_classification === "limited");
+  for (const [signal, article] of [["interacts_with_natural_persons", "Art. 50(1)"], ["generates_synthetic_content", "Art. 50(2)"]]) {
+    const extra = { [signal]: true };
+    const credit = await assess("AI for credit scoring of natural persons.", extra);
+    test(`credit scoring survives ${signal}`, credit.risk_classification === "high-risk" &&
+      credit.annex_iii_category?.number === 5 && credit.relevant_articles.includes(article) && credit.basis === "text");
+    for (const use_case of ["Credit scoring of loan applicants", "Assess eligibility for social benefits", "Health insurance pricing"]) {
+      const implicit = structured(await callTool("euaiact_classify_system", { use_case, signals: extra }));
+      test(`specific use without a domain survives ${signal} (${use_case})`, implicit.annex_iii_category?.number === 5);
+    }
+    const fraud = await assess("Only detects financial fraud by monitoring credit score anomalies.", extra);
+    test(`fraud-only use stays excluded with ${signal}`, fraud.risk_classification === "limited" && !fraud.annex_iii_category);
+    const mixed = await assess("Credit scoring of loan applicants with built-in fraud checks", extra);
+    test(`a separate fraud check preserves credit scoring with ${signal}`, mixed.annex_iii_category?.number === 5);
+    for (const text of ["", "A support chatbot in the health insurance sector."]) {
+      const open = await assess(text, extra);
+      test(`ask about unresolved use with ${signal} (${text})`, open.risk_classification === "insufficient_information" &&
+        open.next_questions.some(q => q.includes("creditworthiness")));
+    }
+  }
+}
+
 test(
   "deepfake text → limited risk Art. 50",
   structured(classifyResults.deepfake).risk_classification === "limited",
